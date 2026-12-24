@@ -302,9 +302,9 @@ noncomputable def simAdv (s : SSt q G AssetId) :
               | none => (s, [], [])
               | some a =>
                 if s.sigC ≠ s.sigP then (s, [], [.adv (.abort .client)])
-                else if s.sigP ≠ catalog a * HH g s.k then (s, [], [.adv (.abort .provider)])
                 else if corr .provider then
-                  (s, [], [.party .provider (.provision (s.c - s.k)), .adv .release])
+                  if s.sigP ≠ catalog a * HH g s.k then (s, [], [.adv (.abort .provider)])
+                  else (s, [], [.party .provider (.provision (s.c - s.k)), .adv .release])
                 else (s, [], [.adv .release])
         | _ => (s, [], [])
   | .cRequest a =>
