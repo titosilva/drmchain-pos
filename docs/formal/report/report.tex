@@ -105,7 +105,7 @@ argument it can check rather than trust, we:
         static corruption pattern and any number of sessions
         (Sections~\ref{sec:sim}--\ref{sec:multi});
   \item prove that the client-side key check is necessary (Section~\ref{sec:negative});
-  \item derive real-world guarantees (Section~\ref{sec:consequences}).
+  \item derive real-world guarantees and completeness (Section~\ref{sec:consequences}).
 \end{enumerate}
 Everything is mechanised: \lean{lake build} checks every proof, and
 \lean{\#print axioms} shows that every main theorem depends only on
@@ -559,6 +559,14 @@ real state the provider holds a proof of delivery exactly when the client has ob
 the content.
 \end{corollary}
 
+\begin{theorem}[Completeness, \lean{real\_complete}]
+If all parties are honest and the network delivers messages, the honest run of six
+activations ends, \emph{with probability~$1$}, with the client holding exactly $m$ and
+the provider holding the proof of delivery.
+\end{theorem}
+Completeness rules out the degenerate case of a protocol that is secure because it does
+nothing.
+
 The first two corollaries follow by transfer. The ideal-world facts they need are that
 every output of $\Ideal$ is either an injected simulator output or comes from an output
 of $\F$ in a reachable state (\lean{ideal\_out\_source}), combined with
@@ -648,6 +656,7 @@ Main theorem (Thm.~\ref{thm:main}) & \lean{emulates} (\lean{UC/PDPrHHProof})\\
 Many sessions & \lean{emulates\_multi\_session} (\lean{UC/PDPrHHMulti})\\
 Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_check} (\lean{UC/PDPrHHNegative})\\
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
+Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
 \bottomrule
 \end{longtable}
 

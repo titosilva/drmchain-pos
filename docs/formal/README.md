@@ -40,6 +40,8 @@ Resultados principais (todos sem `sorry`; `#print axioms` mostra só `propext`,
   protocolo real. São elas `real_correct` (cliente honesto só recebe conteúdo do
   catálogo), `real_blame_sound` (nenhuma parte honesta é culpada) e `real_fair` (com
   mediador honesto, prova de entrega ⇔ conteúdo entregue).
+* **`real_complete`**: com todos honestos, a execução honesta entrega `m` ao cliente e a
+  prova ao provedor com probabilidade 1.
 
 O simulador é restrito por tipos: não vê o estado de `F`, não produz saídas de partes
 honestas e só envia entradas a `F` em nome de partes corrompidas.
@@ -59,6 +61,7 @@ honestas e só envia entradas a `F` em nome de partes corrompidas.
 | `UC/PDPrHHMulti` | múltiplas sessões |
 | `UC/PDPrHHNegative` | resultado negativo (verificação da chave é necessária) |
 | `UC/PDPrHHConsequences` | garantias no protocolo real |
+| `UC/PDPrHHComplete` | completude da execução honesta |
 
 Mudanças no protocolo exigidas pela prova (sem alterar a interação dos usuários):
 aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(HH(c))`; o
