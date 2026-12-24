@@ -1,0 +1,5 @@
+name = "drmformal"
+defaultTargets = ["DrmFormal"]
+
+[[lean_lib]]
+name = "DrmFormal"

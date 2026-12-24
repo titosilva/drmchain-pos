@@ -1,0 +1,58 @@
+# Análise formal do protocolo (Lean 4)
+
+Formalização em Lean 4 puro, sem Mathlib, de aspectos do protocolo PDPR (entrega de
+conteúdo cifrado com mediador), descrito em `docs/diagrams/*-pdpr-seq.drawio`,
+`docs/diagrams/ideal-model*.drawio` e `docs/prototypes/hh_pdpr.sage`, e do
+handshake e do canal seguro implementados em `network/`.
+
+```bash
+cd docs/formal && lake build
+```
+
+Toolchain: `leanprover/lean4:v4.37.1`. Não há `sorry`; os teoremas usam no máximo os
+axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
+
+## Modelagem
+
+`HH(x) = g^x mod p` com `g` de ordem `q`. Como `x ↦ g^x` é um isomorfismo `ℤ/q ≅ ⟨g⟩`,
+`HH` é modelado pelo expoente reduzido, `hh x = x % q`. Isso não perde
+generalidade para propriedades algébricas, mas a hipótese de logaritmo discreto
+não entra no modelo. Mensagens e assinaturas são modeladas simbolicamente: só o
+dono produz a própria assinatura.
+
+## Gaps encontrados
+
+| # | Gap | Onde | Teorema |
+|---|-----|------|---------|
+| 1 | **Estouro modular**: `E' = K + F + q·t` passa na verificação do mediador, e o cliente decifra `F + q·t ≠ F` (a decifração é em ℤ). Arquivos maiores que `q` sempre caem aqui. Conferido numericamente com o grupo RFC 3526 do `.sage`. | hh-pdpr, sage | `HomHash.gap_wraparound`, `gap_wraparound_family` |
+| 2 | O "OTP" em ℤ do protótipo (`K ∈ [1,2^256]`, soma sem redução) vaza `F`: nos extremos de `E`, revela `F` por inteiro. | sage | `gap_int_otp_leak_low/high` |
+| 3 | O mediador recebe `K` em claro, então quem tiver `K` e `E` tem `F`. O mediador precisa ser confiável *para sigilo*, e o modelo ideal não diz isso. | hh-pdpr, homhash, fhe | `gap_mediator_learns` |
+| 4 | Reusar `K` (entre arquivos ou clientes) dá `E₁ − E₂ = F₁ − F₂`. | hh-pdpr | `gap_key_reuse` |
+| 5 | `HH(F)` é público e determinístico, o que permite ataque de dicionário quando `F` tem baixa entropia ou está num catálogo. | hh-pdpr ("HH(F) publicly known") | `gap_dictionary` |
+| 6 | **Não é fair exchange**: o recibo `Sign_C(HH(E))` vai para o provedor *antes* de `K` chegar a alguém. Se o provedor parar ali, fica com o recibo e o cliente nunca recebe `K`. | hh-pdpr, homhash | `Protocol.gap_unfair` |
+| 7 | **Sem não-repúdio de origem**: o provedor nunca assina o que enviou. "Cliente honesto e provedor trapaceiro" e "provedor honesto e cliente trapaceiro" dão ao mediador a mesma visão, então nenhuma regra de julgamento acerta o culpado nos dois casos. | hh-pdpr | `gap_no_blame` |
+| 8 | **Replay**: o recibo não contém `r`, arquivo, provedor nem timestamp, e é aceito em qualquer sessão. | hh-pdpr | `gap_replay` |
+| 9 | **Troca de conteúdo**: o recibo de um `E` vale para *qualquer* `F₂` do catálogo (o provedor usa `K' = E − F₂`), e o mediador aceita. | hh-pdpr | `gap_content_substitution` |
+| 10 | Handshake sem sigilo futuro: segredo `= ECDH(eph_S, static_D)`. Com a chave de longo prazo de D, todas as sessões gravadas ficam legíveis. | `handshake.go` | `Channel.gap_no_forward_secrecy` |
+| 11 | O HKDF se esgota (8160 B): depois de 168 selagens, `Update` falha em silêncio e chave, IV e `seq` se repetem. Isso dá keystream OFB reutilizado e replay. As confirmações consomem o mesmo fluxo. | `gossipseal.go` | `gap_hkdf_exhaustion`, `gap_keystream_reuse` |
+| 12 | A "recuperação" de `seq > current` roda antes de checar o MAC: um pacote forjado faz a próxima mensagem honesta fechar a conexão (DoS). `Type` e `SessionId` também ficam fora do MAC. | `gossiptunnel.go` | `gap_unauth_resync_dos` |
+
+### Correções provadas
+
+* `HomHash.soundness_exact`: com blocos canônicos `0 ≤ F < q` e decifração em `ℤ/q`, passar na verificação implica recuperar exatamente `F`.
+* `HomHash.mod_otp_exists_key` / `mod_otp_key_unique`: em `ℤ/q`, cifrar é uma bijeção sobre as chaves (sigilo perfeito com `K` uniforme).
+* `Protocol.fixed_fair`: se a prova de entrega é um atestado do mediador emitido atomicamente com a liberação de `K`, então `provHasProof → clientHasK` em todo estado alcançável (supondo M honesto e o canal M→C confiável).
+* `Channel.fixed_forgery_inert`: checar o MAC antes de mexer no estado torna pacotes forjados inertes.
+
+## Gaps só descritos (sem formalização ainda)
+
+* **Modelo ideal × protocolo real** (`ideal-model-seq.drawio`): a funcionalidade gera `k` e entrega `(r, k)` ao provedor, mas no protocolo real é o provedor que escolhe `K`. Faltam ainda as corrupções (em especial do mediador, que no real aprende `K`), o comportamento em abort ou falha de verificação (só existe `(OK, r, k)`), uma saída de "prova de entrega" e a explicitação do vazamento `|m|` ao simulador.
+* **Variante FHE**: o diagrama escreve `E(H(F)) = H(E(F))`, mas `H` aplicado ao texto cifrado não é `Eval(H, E(F))`, e o cliente só envia `H(E(F))`, sem dados para o mediador avaliar. Além disso, o mediador decifra com `K` e com isso aprende `K`.
+* **Variantes homhash / homhash-improved**: o mediador precisa de `H(N)` ou de `GHash(K, Ke)`, então recebe a semente ou a chave e herda os gaps 3, 6–9. A notação `G(C, Ce)` contra `GHash(C, Ce)` está inconsistente.
+* **Handshake (implementação)**: `Hello` é aceito sem verificar a assinatura, e em `receiveHandshake` os erros só vão para o log e a execução continua (por exemplo, com `answerMsg` vazio). O `Accept` assina o segredo bruto do ECDH em vez de um transcript (identidades, nonces, `ephPub`), e `Answer` não inclui a identidade de D.
+
+## Próximos passos sugeridos
+
+1. Fazer o cliente assinar `(r, fileId, providerId, HH(E))` e o provedor assinar `(r, fileId, HH(E))` ao enviar `E`. Isso fecha os gaps 7–9; o próximo passo é provar que a culpa passa a ser decidível.
+2. Formalizar o modelo ideal como funcionalidade (máquina de estados) e enunciar a simulação para o caso de mediador corrompido.
+3. Se for preciso raciocinar sobre probabilidade ou grupos concretos, migrar para Mathlib (`ZMod q`, `MonoidHom`).
