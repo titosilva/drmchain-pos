@@ -51,7 +51,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 2}
+\date{Version 3}
 
 \emergencystretch=3em
 \begin{document}
@@ -67,7 +67,8 @@ and identifiable abort with correct blame. We prove, relying only on Lean's stan
 axioms, that a revised protocol $\pihh$ \emph{perfectly emulates} $\F$ in a hybrid model
 with an ideal secure channel, ideal signatures and a publicly verifiable ledger. The
 result holds \textbf{for every static corruption pattern}, coalitions included, and
-\textbf{for any number of parallel sessions}. We also prove a matching negative result.
+\textbf{for any number of parallel sessions}. A composition theorem, also mechanised,
+lets $\pihh$ replace $\F$ inside any larger protocol. We also prove a matching negative result.
 Without one of our changes (the client checking the key released by the mediator),
 \textbf{no simulator} exists. Finally, a generic transfer theorem turns the guarantees of
 $\F$ into theorems about the real protocol: correctness, blame soundness and fairness.
@@ -95,8 +96,8 @@ argument it can check rather than trust, we:
 \begin{enumerate}[nosep]
   \item build a small simulation-based framework in the style of Simplified UC
         (SUC)~\cite{suc}, a variant of UC~\cite{uc}. It has probabilistic reactive
-        machines, environments, perfect emulation, and two generic theorems: a proof
-        technique (state maps) and the transfer of safety properties
+        machines, environments, perfect emulation, and generic theorems: a proof
+        technique (state maps), composition, and the transfer of safety properties
         (Section~\ref{sec:framework});
   \item define the ideal functionality $\F$ and prove its intended properties
         directly (Section~\ref{sec:ideal});
@@ -114,8 +115,10 @@ Everything is mechanised: \lean{lake build} checks every proof, and
 
 \paragraph{What is \emph{not} claimed.} The result is perfect (information-theoretic)
 security \emph{in a hybrid model}. The secure channel, the signatures and the ledger are
-ideal objects. Replacing them by real primitives needs computational reductions and a
-general composition theorem, which we do not mechanise. Corruption is static.
+ideal objects. We prove a composition theorem for perfect emulation
+(Section~\ref{sec:composition}). Replacing the ideal objects by real primitives would
+need computational reductions and a computational version of that theorem, which we do
+not mechanise. Corruption is static.
 Section~\ref{sec:limits} discusses these limits.
 
 %======================================================================
@@ -251,6 +254,35 @@ If each $\pi_j$ has a state map to $\phi_j$, then
 $\mathrm{multi}(\pi)\le\mathrm{multi}(\phi)$. The environment coordinates all sessions
 and sees all of their outputs.
 \end{theorem}
+
+\subsection{Composition}\label{sec:composition}
+
+A \emph{context} $C$ is a higher-level protocol that uses a subroutine with inputs $SI$
+and outputs $SO$. On each external activation, $C$ does two things:
+\begin{enumerate}[nosep]
+  \item it processes the input and produces external outputs together with a list of
+        calls to the subroutine ($\mathit{pre}$);
+  \item it performs the calls in order, processing each answer ($\mathit{post}$), which
+        may produce more external outputs.
+\end{enumerate}
+The composed machine is $C[M]$. All interaction with the subroutine goes through $C$,
+including the adversary's interface. With the dummy adversary this loses nothing,
+since $C$ can forward commands and leaks.
+
+\begin{theorem}[\lean{emulates\_compose}]\label{thm:compose}
+If $\pi\le\phi$ and $C$ makes at most $B$ subroutine calls per activation, then
+$C[\pi]\le C[\phi]$.
+\end{theorem}
+\begin{proof}[Proof idea]
+This is the classical argument: $\Env$ and $C$ together form a new environment $\Env'$
+for the subroutine (\lean{absorb}). $\Env'$ keeps a queue of pending calls and starts a
+new external activation of $\Env$ only when the queue is empty. The two executions are
+not aligned activation by activation: one external activation costs between $0$ and $B$
+subroutine activations. We prove that $n$ external activations of $C[M]$ against $\Env$
+equal $nB+1$ activations of $M$ against $\Env'$ (\lean{output\_compose}). The proof is
+a mutual induction on the remaining budget (\lean{Main}, \lean{Loop}). Once the budget
+is spent, $\Env'$ is frozen: its guess no longer changes (\lean{frozen}).
+\end{proof}
 
 \subsection{Transfer of safety properties}
 
@@ -513,6 +545,18 @@ Sessions are independent: each has its own key $k$ (no key reuse, gap~4) and its
 signature registry. The latter corresponds to the session identifier $sid$ in every
 signed message, which rules out replay (gap~8).
 
+\paragraph{Using $\pihh$ inside larger protocols.} Combined with
+Theorem~\ref{thm:compose}, we obtain the following.
+
+\begin{corollary}[\lean{emulates\_in\_context}]
+For every context $C$ over many PDPr sessions that makes a bounded number of calls per
+activation,
+$C\bigl[\mathrm{multi}(j\mapsto\pihh(\mathit{corr}_j))\bigr] \le
+C\bigl[\mathrm{multi}(j\mapsto\Ideal(\F(\mathit{corr}_j),\Sim(\mathit{corr}_j)))\bigr]$.
+\end{corollary}
+So any higher-level part of DRMChain that is analysed with $\F$ as a subroutine, such as
+payments or consensus, keeps its guarantees when $\pihh$ is used instead.
+
 %======================================================================
 \section{The client's key check is necessary}\label{sec:negative}
 %======================================================================
@@ -619,10 +663,10 @@ implementation.
 
 \begin{description}
   \item[Hybrid model.] Channels, signatures and the ledger are ideal. Instantiating them
-    needs computational reductions and a composition theorem for computational
-    emulation. Possible instantiations are an authenticated-encryption channel, EUF-CMA
-    signatures, and a consensus protocol with a $1/3$ Byzantine bound. Our composition
-    result is limited to parallel sessions (Theorem~\ref{thm:multi}).
+    needs computational reductions and a \emph{computational} version of
+    Theorem~\ref{thm:compose}. Possible instantiations are an authenticated-encryption
+    channel, EUF-CMA signatures, and a consensus protocol with a $1/3$ Byzantine bound.
+    Our composition theorem is for perfect emulation and bounded contexts.
   \item[Discrete logarithm.] Since $\HH_a$ is public, the confidentiality we prove is
     relative to $\HH_a$ and information-theoretic. Hardness of discrete logarithms
     matters only for the dictionary discussion (gap~5).
@@ -652,6 +696,7 @@ Full view & \lean{view}, \lean{view\_eq} (\lean{UC/View}); \lean{real\_view\_eq}
 State maps (Thm.~\ref{thm:statemap}) & \lean{StateMap}, \lean{emulates\_of\_stateMap}, \lean{StateMap.reach} (\lean{UC/Emulation})\\
 Ideal world, simulator constraints & \lean{Functionality}, \lean{Simulator}, \lean{idealWorld}, \lean{handle\_out}, \lean{ideal\_out\_source} (\lean{UC/Ideal})\\
 Parallel sessions (Thm.~\ref{thm:multi}) & \lean{Machine.multi}, \lean{StateMap.multi} (\lean{UC/MultiSession})\\
+Composition (Thm.~\ref{thm:compose}) & \lean{Context}, \lean{compose}, \lean{absorb}, \lean{emulates\_compose} (\lean{UC/Composition})\\
 Safety transfer (Thm.~\ref{thm:transfer}) & \lean{MReach}, \lean{SafeOut}, \lean{safe\_transfer} (\lean{UC/Safety})\\
 $\F$ and its properties & \lean{PDPr.step}, \lean{fair}, \lean{correct}, \lean{blame\_sound}, \lean{confidential}, \lean{out\_content}, \lean{out\_failed} (\lean{UC/FPDPr})\\
 $\HH$, homomorphism, OTP & \lean{HH}, \lean{HH\_add}, \lean{HH\_injective}, \lean{otp\_perfect} (\lean{Mathlib/HomHashZMod})\\
@@ -660,6 +705,7 @@ State map & \lean{fF}, \lean{fS}, \lean{fmap} (\lean{UC/PDPrHHMap})\\
 Invariant and proof & \lean{Inv}, \lean{comm\_adv}, \lean{comm\_party}, \lean{pres} (\lean{UC/PDPrHH\{Inv,CommAdv,CommParty,Pres\}})\\
 Main theorem (Thm.~\ref{thm:main}) & \lean{emulates} (\lean{UC/PDPrHHProof})\\
 Many sessions & \lean{emulates\_multi\_session} (\lean{UC/PDPrHHMulti})\\
+$\pihh$ in a larger protocol & \lean{emulates\_in\_context} (\lean{UC/PDPrHHCompose})\\
 Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_check} (\lean{UC/PDPrHHNegative})\\
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\

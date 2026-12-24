@@ -34,6 +34,9 @@ Resultados principais (todos sem `sorry`; `#print axioms` mostra só `propext`,
   `F_PDPr` para **todo padrão de corrupção estática**, inclusive coalizões.
 * **`emulates_multi_session`**: o mesmo vale para qualquer número de sessões em
   paralelo, cada uma com o próprio padrão de corrupção.
+* **`emulates_compose`** / **`emulates_in_context`**: teorema de composição. π_HH pode
+  substituir `F_PDPr` dentro de qualquer protocolo maior (com número limitado de
+  chamadas por ativação), e as garantias se mantêm.
 * **`no_simulator_without_key_check`**: sem a verificação da chave pelo cliente (como no
   artigo original), **nenhum** simulador existe se o mediador estiver corrompido.
 * **`safe_transfer`** e corolários: propriedades de segurança de `F_PDPr` valem no
@@ -53,6 +56,8 @@ honestas e só envia entradas a `F` em nome de partes corrompidas.
 | `UC/Ideal` | mundo ideal: funcionalidade + simulador + roteamento; origem das saídas |
 | `UC/Safety` | transferência de propriedades de segurança do ideal para o real |
 | `UC/MultiSession` | composição paralela de sessões |
+| `UC/Composition` | teorema de composição (troca de sub-rotina) |
+| `UC/View` | emulação preserva a visão inteira do ambiente |
 | `UC/FPDPr` | `F_PDPr` e suas propriedades: `fair`, `correct`, `blame_sound`, `confidential` |
 | `UC/PDPrHH` | protocolo real π_HH e simulador |
 | `UC/PDPrHHMap` | mapa de estados real → (F, S) |
@@ -62,6 +67,7 @@ honestas e só envia entradas a `F` em nome de partes corrompidas.
 | `UC/PDPrHHNegative` | resultado negativo (verificação da chave é necessária) |
 | `UC/PDPrHHConsequences` | garantias no protocolo real |
 | `UC/PDPrHHComplete` | completude da execução honesta |
+| `UC/PDPrHHCompose` | π_HH dentro de um protocolo maior |
 
 Mudanças no protocolo exigidas pela prova (sem alterar a interação dos usuários):
 aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(HH(c))`; o
@@ -120,7 +126,7 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
 
 ## Próximos passos sugeridos
 
-1. Teorema de composição geral (substituir híbridos por subprotocolos) e emulação
-   computacional, para instanciar canal, assinaturas e ledger com primitivas reais.
+1. Emulação computacional (com versão computacional do teorema de composição), para
+   instanciar canal, assinaturas e ledger com primitivas reais.
 2. Corrupção adaptativa.
 3. Ligar o modelo simbólico de `Protocol.lean` à implementação em Go.
