@@ -184,7 +184,10 @@ noncomputable def realStep (s : RSt q G AssetId) :
             else ({ s with phase := .bundleSent }, [.leak (.sent .provider .mediator .bundle)])
         | .bundleSent =>
             if corr .mediator then
-              ({ s with phase := .mHas }, [.leak (.recvBundle s.k s.sigC s.sigP)])
+              -- com cliente e mediador corrompidos, a coalizão passa a ter `c` e `k`,
+              -- logo o conteúdo (variável fantasma `cContent`)
+              ({ s with phase := .mHas, cContent := s.cContent || corr .client },
+               [.leak (.recvBundle s.k s.sigC s.sigP)])
             else verify g catalog corr s
         | _ => (s, [])
   | .adv (.cRequest a) =>
@@ -221,7 +224,10 @@ noncomputable def realStep (s : RSt q G AssetId) :
         | some a =>
           if corr .mediator ∧ s.phase = .mHas ∧ corr .client = false ∧
               HH g s.c = catalog a * HH g k then
-            ({ s with cContent := true }, [.out .client (.content (s.c - k))])
+            -- variável fantasma: com provedor corrompido, `m` passa a guardar o
+            -- conteúdo efetivamente entregue
+            ({ s with cContent := true, m := if corr .provider then s.c - k else s.m },
+             [.out .client (.content (s.c - k))])
           else (s, [])
         | none => (s, [])
 
@@ -291,10 +297,21 @@ noncomputable def simLeak (s : SSt q G AssetId) :
             ({ s with phase := .ctSent, k := k, sigP := catalog a * HH g k },
              [.leak (.sent .provider .client .ct)])
           else ({ s with provPending := true, k := k, sigP := catalog a * HH g k }, [])
-  | ⟨_, .content m⟩ => PMF.pure ({ s with mSeen := m }, [])
+  | ⟨_, .content m⟩ =>
+      -- coalizão cliente + mediador: ao receber o pacote, o mediador vê `k = c − m`
+      if corr .mediator ∧ s.phase = .bundleSent then
+        PMF.pure ({ s with phase := .mHas, mSeen := m }, [.leak (.recvBundle (s.c - m) s.sigC s.sigP)])
+      else PMF.pure ({ s with mSeen := m }, [])
   | ⟨_, .settled⟩ => PMF.pure ({ s with phase := .settled }, [.pub (.settled (s.keyOut corr) s.sigP)])
   | ⟨.pub, .failed b⟩ => PMF.pure ({ s with phase := .failed }, [.pub (.failed b)])
   | _ => PMF.pure (s, [])
+
+/-- Entradas para `F` na liquidação com provedor corrompido: provisiona em nome dele o
+conteúdo `c − k` e libera; se o cliente também estiver corrompido, não há conteúdo
+a garantir e o simulador usa `forceSettle`. -/
+def settleIns (s : SSt q G AssetId) : List (In (ZMod q) AssetId) :=
+  if corr .client then [.adv .forceSettle]
+  else [.party .provider (.provision (s.c - s.k)), .adv .release]
 
 /-- Reação do simulador a cada comando do adversário: atualiza a sua cópia do
 protocolo, responde ao ambiente e, quando é o caso, aciona `F`. -/
@@ -319,7 +336,11 @@ noncomputable def simAdv (s : SSt q G AssetId) :
             else ({ s with phase := .bundleSent }, [.leak (.sent .provider .mediator .bundle)], [])
         | .bundleSent =>
             if corr .mediator then
-              ({ s with phase := .mHas }, [.leak (.recvBundle s.k s.sigC s.sigP)], [])
+              if corr .client ∧ corr .provider = false then
+                -- o simulador não conhece `k`: pede o conteúdo a `F` (o mediador está
+                -- corrompido) e revela `k = c − m` quando `F` responder
+                (s, [], [.adv .contentOnly])
+              else ({ s with phase := .mHas }, [.leak (.recvBundle s.k s.sigC s.sigP)], [])
             else
               match s.aid with
               | none => (s, [], [])
@@ -327,7 +348,7 @@ noncomputable def simAdv (s : SSt q G AssetId) :
                 if s.sigC ≠ s.sigP then (s, [], [.adv (.abort .client)])
                 else if corr .provider then
                   if s.sigP ≠ catalog a * HH g s.k then (s, [], [.adv (.abort .provider)])
-                  else (s, [], [.party .provider (.provision (s.c - s.k)), .adv .release])
+                  else (s, [], settleIns corr s)
                 else (s, [], [.adv .release])
         | _ => (s, [], [])
   | .cRequest a =>
@@ -351,8 +372,9 @@ noncomputable def simAdv (s : SSt q G AssetId) :
       PMF.pure <|
         match s.aid with
         | some a =>
-          if corr .mediator ∧ s.phase = .mHas ∧ s.sigC = s.sigP ∧ s.sigP = catalog a * HH g s.k then
-            (s, [], [.adv .release])
+          if corr .mediator ∧ s.phase = .mHas ∧ s.sigC = s.sigP ∧
+              (corr .provider = false ∨ s.sigP = catalog a * HH g s.k) then
+            (s, [], if corr .provider then settleIns corr s else [.adv .release])
           else (s, [], [])
         | none => (s, [], [])
   | .mKey k =>
@@ -361,7 +383,9 @@ noncomputable def simAdv (s : SSt q G AssetId) :
         | some a =>
           if corr .mediator ∧ s.phase = .mHas ∧ corr .client = false ∧
               s.sigP = catalog a * HH g k then
-            (s, [], [.adv .contentOnly])
+            (s, [], if corr .provider then
+                [.party .provider (.provision (s.c - k)), .adv .contentOnly]
+              else [.adv .contentOnly])
           else (s, [], [])
         | none => (s, [], [])
 

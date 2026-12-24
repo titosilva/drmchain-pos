@@ -9,7 +9,7 @@ import DrmFormal.UC.Emulation
 import DrmFormal.UC.Ideal
 import DrmFormal.UC.PDPrHH
 import DrmFormal.UC.PDPrHHMap
-import DrmFormal.UC.PDPrHHSingle
+import DrmFormal.UC.PDPrHHProof
 import DrmFormal.UC.PDPrHHNegative
 import DrmFormal.UC.MultiSession
 import DrmFormal.UC.PDPrHHMulti

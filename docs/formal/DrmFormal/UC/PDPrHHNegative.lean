@@ -1,4 +1,4 @@
-import DrmFormal.UC.PDPrHHSingle
+import DrmFormal.UC.PDPrHHProof
 
 /-!
 # Resultado negativo: sem a checagem de chave pelo cliente, não há simulador

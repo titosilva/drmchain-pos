@@ -31,26 +31,40 @@ def RPhase.afterRcpt : RPhase → Bool
   | _ => false
 
 def Fph (s : RSt q G AssetId) : Phase :=
-  match s.phase with
-  | .idle => .idle
-  | .reqSent => if s.provPending ∧ corr .provider = false then .provisioned else .requested
-  | .reqRecv | .refused => .requested
-  | .settled | .failed => .done
-  | _ => if corr .provider then .requested else .provisioned
+  if corr .provider then
+    match s.phase with
+    | .idle => .idle
+    | .settled | .failed => .done
+    | .mHas => if s.cContent ∧ corr .client = false then .provisioned else .requested
+    | _ => .requested
+  else
+    match s.phase with
+    | .idle => .idle
+    | .reqSent => if s.provPending then .provisioned else .requested
+    | .reqRecv | .refused => .requested
+    | .settled | .failed => .done
+    | _ => .provisioned
 
 def Fcontent (s : RSt q G AssetId) : Option (ZMod q) :=
-  match s.phase with
-  | .idle | .reqRecv | .refused => none
-  | .reqSent => if s.provPending ∧ corr .provider = false then some s.m else none
-  | .settled => if corr .provider then some (s.c - s.k) else some s.m
-  | _ => if corr .provider then none else some s.m
+  if corr .provider then
+    if corr .client then none
+    else
+      match s.phase with
+      | .settled => some (s.c - s.k)
+      | .mHas => if s.cContent then some s.m else none
+      | _ => none
+  else
+    match s.phase with
+    | .idle | .reqRecv | .refused => none
+    | .reqSent => if s.provPending then some s.m else none
+    | _ => some s.m
 
 def fF (s : RSt q G AssetId) : St (ZMod q) AssetId where
   phase       := Fph corr s
   aid         := s.aid
   content     := Fcontent corr s
-  pHasProof   := s.pProof
-  cHasContent := s.cContent
+  pHasProof   := if corr .provider ∧ corr .client then false else s.pProof
+  cHasContent := if corr .provider ∧ corr .client then false else s.cContent
   blamed      := s.blamed
 
 def fS (s : RSt q G AssetId) : SSt q G AssetId where
@@ -60,7 +74,8 @@ def fS (s : RSt q G AssetId) : SSt q G AssetId where
   c     := if corr .client ∨ corr .provider then s.c else 0
   sigP  := s.sigP
   sigC  := s.sigC
-  mSeen := if corr .client ∧ corr .provider = false ∧ s.phase = .settled then s.m else 0
+  mSeen := if corr .client ∧ corr .provider = false ∧
+      (s.phase = .settled ∨ (corr .mediator ∧ s.phase = .mHas)) then s.m else 0
   provPending := s.provPending
 
 def fmap (s : RSt q G AssetId) : St (ZMod q) AssetId × SSt q G AssetId := (fF corr s, fS corr s)

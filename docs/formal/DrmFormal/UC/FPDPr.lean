@@ -14,6 +14,7 @@ decisões que a análise do artigo forçou:
 | Abort | só uma parte **corrompida** pode abortar, e a culpa recai sobre ela (abort identificável) |
 | Entrega | atômica: a prova para P e o conteúdo para C saem na mesma ativação |
 | Mediador corrompido | pode reter (não liberar), dar prova sem conteúdo ou conteúdo sem prova, mas **não aprende `m`** |
+| Provedor e cliente corrompidos | o adversário pode liquidar sem conteúdo (`forceSettle`): não há parte honesta a proteger |
 | Prova de entrega | saída explícita `proof` para P, e `settled` pública (ledger) |
 
 Uma sessão por instância. Várias sessões virão por composição paralela.
@@ -57,6 +58,9 @@ inductive AdvIn
   | abort (blamed : Party)
   | proofOnly
   | contentOnly
+  /-- Liquidação sem conteúdo. Só é permitida quando provedor **e** cliente estão
+  corrompidos: aí não há parte honesta cuja garantia dependa do conteúdo. -/
+  | forceSettle
 
 inductive In (Asset AssetId : Type)
   | party (p : Party) (x : PartyIn Asset AssetId)
@@ -124,6 +128,10 @@ def step (P : Params Asset AssetId Tag) (corr : Corruption)
             ({ s with cHasContent := true }, [send corr .client (.content m)])
           else (s, [])
       | _, _ => (s, [])
+  | .adv .forceSettle =>
+      if (s.phase = .requested ∨ s.phase = .provisioned) ∧ corr .provider ∧ corr .client then
+        ({ s with phase := .done }, [⟨.pub, .settled⟩])
+      else (s, [])
   | _ => (s, [])
 
 /-- `F_PDPr` como máquina do framework. -/

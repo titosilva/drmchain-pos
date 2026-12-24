@@ -1,11 +1,11 @@
-import DrmFormal.UC.PDPrHHSingle
+import DrmFormal.UC.PDPrHHProof
 import DrmFormal.UC.MultiSession
 
 /-!
 # PDPr-HH com várias sessões
 
 Corolário de `StateMap.multi`: qualquer família de sessões PDPr-HH em paralelo,
-cada uma com o seu padrão de corrupção (no máximo uma parte corrompida por sessão),
+cada uma com o seu padrão de corrupção,
 emula perfeitamente a família correspondente de mundos ideais. O ambiente coordena
 todas as sessões e vê todas as saídas.
 
@@ -25,9 +25,9 @@ variable {AssetId : Type} [DecidableEq AssetId]
 variable (g : G) (catalog : AssetId → G)
 
 theorem emulates_multi_session {Sid : Type} [DecidableEq Sid] (hg : orderOf g = q)
-    (corr : Sid → Corruption) (hc : ∀ j, AtMostOne (corr j)) :
+    (corr : Sid → Corruption) :
     Emulates (Machine.multi fun j => real g catalog (corr j) (q := q) (AssetId := AssetId))
       (Machine.multi fun j => ideal g catalog (corr j)) :=
-  emulates_multi fun j => stateMap g catalog (corr j) hg (hc j)
+  emulates_multi fun j => stateMap g catalog (corr j) hg
 
 end DrmFormal.UC.PDPrHH
