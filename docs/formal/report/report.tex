@@ -11,6 +11,7 @@
 \usepackage{enumitem}
 \usepackage{xcolor}
 \usepackage{listings}
+\usepackage{fancyvrb}
 \usepackage[hidelinks]{hyperref}
 
 \lstdefinestyle{lean}{
@@ -719,6 +720,59 @@ lake exe cache get      # prebuilt Mathlib
 lake build              # checks every proof (about 10 minutes)
 \end{lstlisting}
 The toolchain is Lean \lean{v4.37.1} with Mathlib \lean{v4.37.1}.
+
+%======================================================================
+\section{The main statements, verbatim}\label{app:statements}
+%======================================================================
+
+For readers who want to check that the statements are what we claim, here is the output
+of \lean{\#check} for the main theorems. We removed only the implicit type-class
+arguments common to all of them:
+\lean{\{G\} [Group G] [DecidableEq G] \{q\} [NeZero q] \{AssetId\} [DecidableEq AssetId]}.
+
+\begin{Verbatim}[fontsize=\footnotesize,frame=single,rulecolor=\color{gray!60}]
+safe_transfer : Emulates π φ → ∀ Bad, SafeOut φ Bad → SafeOut π Bad
+
+emulates_compose [Inhabited SI] : Emulates π φ →
+  ∀ (C : Context I O SI SO) (B : ℕ),
+    (∀ c i, ∀ r ∈ (C.pre c i).support, r.2.2.length ≤ B) →
+    Emulates (compose C π) (compose C φ)
+
+emulates (g : G) (catalog : AssetId → G) (corr : Corruption) :
+  orderOf g = q → Emulates (real g catalog corr) (ideal g catalog corr)
+
+emulates_multi_session (g) (catalog) {Sid} [DecidableEq Sid] :
+  orderOf g = q → ∀ (corr : Sid → Corruption),
+    Emulates (Machine.multi fun j => real g catalog (corr j))
+             (Machine.multi fun j => ideal g catalog (corr j))
+
+no_simulator_without_key_check (g) (catalog) :
+  1 < q → ∀ (m : ZMod q) (a : AssetId), catalog a = HH g m →
+    ∀ (S : Simulator (AdvCmd q G AssetId) (In (ZMod q) AssetId)
+                     (Out (ZMod q) AssetId) (AOut q G AssetId)),
+      ¬ Emulates (realNC g catalog (only mediator))
+          (idealWorld (Fpdpr g catalog (only mediator)) S AOut.inj route toF
+                      (simOk (only mediator)) (only mediator))
+
+real_correct (g) (catalog) (corr) :
+  orderOf g = q → SafeOut (real g catalog corr) (BadContent g catalog)
+
+real_blame_sound (g) (catalog) (corr) :
+  orderOf g = q → SafeOut (real g catalog corr) (BadBlame corr)
+
+real_fair (g) (catalog) (corr) : orderOf g = q →
+  corr mediator = false → ¬(corr provider = true ∧ corr client = true) →
+  ∀ {s}, MReach (real g catalog corr) s → s.pProof = s.cContent
+
+real_complete (g) (catalog) : orderOf g = q →
+  ∀ (m : ZMod q) (a : AssetId), catalog a = HH g m →
+    output (real g catalog honestAll) (Zgood m a) 6 = PMF.pure true
+\end{Verbatim}
+
+Here \lean{ideal g catalog corr} is \lean{idealWorld (Fpdpr g catalog corr)
+(sim g catalog corr) AOut.inj route toF (simOk corr) corr}. So the simulator in
+\lean{emulates} is subject to the same type-level constraints as the arbitrary simulator
+quantified over in \lean{no\_simulator\_without\_key\_check}.
 
 \begin{thebibliography}{9}
 \bibitem{suc} R.~Canetti, A.~Cohen, Y.~Lindell. \emph{A Simpler Variant of Universally
