@@ -17,3 +17,5 @@ import DrmFormal.UC.Safety
 import DrmFormal.UC.PDPrHHConsequences
 import DrmFormal.UC.PDPrHHComplete
 import DrmFormal.UC.View
+import DrmFormal.UC.Composition
+import DrmFormal.UC.PDPrHHCompose
