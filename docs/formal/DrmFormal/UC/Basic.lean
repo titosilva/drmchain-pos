@@ -15,9 +15,9 @@ Escolhas de modelagem (versão inicial):
   saída do ambiente, para todo ambiente e todo número de ativações. Segurança
   computacional (com limites concretos) fica para depois.
 
-Ainda **não** está aqui: a composição de uma funcionalidade com um simulador
-(roteamento entre a interface do adversário e o ambiente) nem o teorema de
-composição. Os dois são os próximos passos.
+O mundo ideal (funcionalidade + simulador) está em `UC/Ideal.lean`, o critério de
+emulação por mapa de estados em `UC/Emulation.lean` e a prova para o PDPr-HH em
+`UC/PDPrHH*.lean`. O teorema de composição ainda não foi formalizado.
 -/
 
 namespace DrmFormal.UC

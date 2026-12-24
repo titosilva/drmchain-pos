@@ -1,0 +1,570 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}
+\setmonofont[Scale=0.85]{DejaVu Sans Mono}
+\usepackage{unicode-math}
+\setmathfont{Latin Modern Math}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsthm}
+\usepackage{booktabs,longtable,array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\lstdefinestyle{lean}{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framerule=0.3pt,
+  rulecolor=\color{gray!60},
+  backgroundcolor=\color{gray!5},
+  xleftmargin=0.5em,xrightmargin=0.5em,
+  aboveskip=0.8em,belowskip=0.8em,
+  morekeywords={def,theorem,structure,inductive,where,fun,match,with,if,then,else,
+    noncomputable,by,let,in},
+  keywordstyle=\color{blue!60!black}\bfseries,
+  morecomment=[l]{--},
+  commentstyle=\color{green!40!black}\itshape,
+}
+\lstset{style=lean}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\lean}[1]{\texttt{#1}}
+\newcommand{\F}{\mathcal{F}_{\mathrm{PDPr}}}
+\newcommand{\Sim}{\mathcal{S}}
+\newcommand{\Env}{\mathcal{Z}}
+\newcommand{\HH}{\mathrm{HH}}
+\newcommand{\Zq}{\mathbb{Z}_q}
+\newcommand{\pihh}{\pi_{\mathrm{HH}}}
+
+\title{A Machine-Checked Simulation-Based Security Proof\\
+for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
+\author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
+\date{}
+
+\emergencystretch=3em
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We formalize, in Lean~4~\cite{lean} with Mathlib~\cite{mathlib}, the \emph{Provable Delivery Protocol} (PDPr)
+with Homomorphic Hiding used in DRMChain, and prove a simulation-based security
+statement for it. We give an ideal functionality $\F$ that captures what the protocol
+should achieve: confidentiality of the asset, validity of the delivered asset against
+a public catalog, atomic delivery of the asset and the proof of delivery, and
+identifiable abort with correct blame. We then prove, with no unproven assumptions
+beyond Lean's standard axioms, that a revised protocol $\pihh$ \emph{perfectly
+emulates} $\F$ in a hybrid model with an ideal secure channel, ideal signatures and a
+publicly verifiable ledger, for every static corruption of at most one party.
+Along the way we document the gaps in the original protocol that this
+analysis exposed, together with the minimal changes that close them while keeping
+the protocol's functional behaviour. All definitions and theorems in this report
+have a counterpart in the Lean sources, listed in Appendix~\ref{app:map}.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+
+DRMChain's PDPr protocol lets a \emph{client} $C$ obtain a digital asset $m$ from a
+\emph{provider} $P$, with a \emph{mediator} $M$ (in the paper, the blockchain as a
+whole) ensuring that (i) the client only pays for, and receives, the asset listed
+in a public catalog under a hiding commitment $\HH(m)$; (ii) the provider obtains a
+\emph{proof of delivery} if and only if the client obtains the asset; and (iii) the
+mediator never learns the asset.
+
+The protocol's security argument in the paper is informal. To give the community an
+argument it can check rather than trust, we:
+\begin{enumerate}[nosep]
+  \item build a small simulation-based framework in the style of Simplified UC
+        (SUC)~\cite{suc}, a variant of UC~\cite{uc}: probabilistic reactive machines, environments, and perfect
+        emulation (Section~\ref{sec:framework});
+  \item define the ideal functionality $\F$ and prove its intended properties
+        directly (Section~\ref{sec:ideal});
+  \item model the revised protocol $\pihh$ in a hybrid model
+        (Section~\ref{sec:real});
+  \item write a simulator and prove that $\pihh$ perfectly emulates $\F$ under any
+        single static corruption (Sections~\ref{sec:sim} and~\ref{sec:proof}).
+\end{enumerate}
+Everything is mechanised: \lean{lake build} checks every proof, and
+\lean{\#print axioms} shows that the main theorem depends only on
+\lean{propext}, \lean{Classical.choice} and \lean{Quot.sound}.
+
+\paragraph{What is \emph{not} claimed.} The result is perfect (information-theoretic)
+security \emph{in a hybrid model}. The secure channel, the signatures and the ledger are
+ideal objects. Replacing them by real primitives needs the usual computational
+reductions and a composition theorem, which we do not mechanise here. The analysis
+covers one session, static corruptions, and at most one corrupted party.
+Section~\ref{sec:limits} discusses each of these limits.
+
+%======================================================================
+\section{The framework}\label{sec:framework}
+%======================================================================
+
+\subsection{Machines, environments and executions}
+
+\begin{definition}[Machine]
+A \emph{machine} with input alphabet $I$ and output alphabet $O$ is a state type
+$\mathit{St}$, an initial state, and a probabilistic transition
+$\mathit{step} : \mathit{St} \to I \to \mathrm{PMF}(\mathit{St} \times
+\mathrm{List}\,O)$.
+\end{definition}
+
+Here $\mathrm{PMF}(X)$ is Mathlib's type of discrete probability distributions over $X$.
+Each activation consumes one input and produces finitely many outputs.
+
+\begin{definition}[Environment]
+An \emph{environment} $\Env$ over $(I,O)$ has a state type, an initial state, a
+probabilistic choice of the next input $\mathit{next} : \mathit{St} \to
+\mathrm{PMF}(I \times \mathit{St})$, an observation update
+$\mathit{observe} : \mathit{St}\to\mathrm{List}\,O\to\mathit{St}$, and a final
+guess $\mathit{guess} : \mathit{St}\to\mathrm{Bool}$.
+\end{definition}
+
+The execution $\mathrm{exec}(M,\Env,n)$ runs $n$ activations. At each one, the
+environment samples an input, the machine answers, and the environment observes
+the outputs. At the end, the environment outputs its guess, so
+$\mathrm{output}(M,\Env,n) : \mathrm{PMF}(\mathrm{Bool})$. The environment is adaptive
+and computationally unbounded.
+
+\begin{definition}[Perfect emulation]
+$\pi$ \emph{perfectly emulates} $\phi$ (written $\pi \le \phi$) if for every
+environment $\Env$ and every $n$, $\mathrm{output}(\pi,\Env,n) = \mathrm{output}(\phi,\Env,n)$.
+\end{definition}
+
+Emulation is reflexive and transitive (\lean{Emulates.refl}, \lean{Emulates.trans}).
+
+\paragraph{Dummy adversary and corruptions.}
+We follow the standard simplification of UC/SUC: the adversary is the \emph{dummy}
+adversary, which forwards everything between the environment and the attacked
+protocol. So the environment has two kinds of inputs: \lean{party p x} (an input to
+party $p$) and \lean{adv a} (a command to the adversary, which, in the real world,
+acts on the network and on behalf of corrupted parties). Corruption is static: a
+fixed predicate $\mathit{corr}:\mathrm{Party}\to\mathrm{Bool}$. The environment's
+inputs to corrupted parties are ignored, because the environment drives corrupted
+parties through the adversary interface. The two worlds share exactly the same
+input and output types. This is what makes the definition of emulation meaningful.
+
+\subsection{A proof technique: state maps}
+
+All our emulation proofs use one criterion, a functional form of
+probabilistic bisimulation.
+
+\begin{definition}[State map]
+A state map from $\pi$ to $\phi$ is a function $f : \pi.\mathit{St}\to\phi.\mathit{St}$
+with an invariant $\mathit{Inv}$ on $\pi.\mathit{St}$ such that
+\begin{enumerate}[nosep]
+  \item $f(\pi.\mathit{init}) = \phi.\mathit{init}$ and $\mathit{Inv}(\pi.\mathit{init})$;
+  \item \emph{commutation}: for all $s$ with $\mathit{Inv}(s)$ and every input $i$,
+        $\mathrm{map}\,(f\times\mathrm{id})\,(\pi.\mathit{step}\,s\,i) = \phi.\mathit{step}\,(f\,s)\,i$;
+  \item \emph{preservation}: $\mathit{Inv}$ holds on every successor state in the support
+        of $\pi.\mathit{step}\,s\,i$.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[\lean{emulates\_of\_stateMap}]\label{thm:statemap}
+If there is a state map from $\pi$ to $\phi$, then $\pi \le \phi$.
+\end{theorem}
+\begin{proof}[Proof idea]
+By induction on $n$ we show $\mathrm{exec}(\pi,\Env,n,s,z) =
+\mathrm{exec}(\phi,\Env,n,f\,s,z)$ for every $s$ satisfying $\mathit{Inv}$. In the step case,
+the outputs of $\pi$ and $\phi$ agree in distribution (commutation). The successor
+states are related by $f$, and the induction hypothesis applies on the support
+(preservation, via \lean{PMF.bind\_congr\_support}).
+\end{proof}
+
+Commutation is an \emph{equality of distributions}: it requires the outputs to coincide
+in distribution, and the successor states to match through $f$, \emph{jointly}.
+So the environment's view, including all leakage, is identical in the two worlds.
+
+\subsection{The ideal world}
+
+\begin{definition}[Ideal world]\label{def:ideal}
+Given a deterministic functionality $\mathcal{F}$, a probabilistic simulator $\Sim$ and
+a routing function $\mathit{route}$ that sends each output of $\mathcal{F}$ either to
+the environment or to $\Sim$, the machine $\mathrm{idealWorld}(\mathcal{F},\Sim)$ works
+as follows:
+\begin{itemize}[nosep]
+  \item an input for an honest party goes to $\mathcal{F}$;
+  \item a command for the adversary goes to $\Sim.\mathit{onAdv}$, which updates its
+        state, outputs messages to the environment and may emit a list of inputs for
+        $\mathcal{F}$ (on its adversarial interface or on behalf of corrupted parties);
+  \item every output of $\mathcal{F}$ is routed: outputs to honest parties go to the
+        environment; everything else (leakage to the adversary, outputs for corrupted
+        parties, public announcements) goes to $\Sim.\mathit{onLeak}$, which translates
+        it into outputs for the environment.
+\end{itemize}
+\end{definition}
+
+The simulator's type gives it \emph{no access to the functionality's state}: $\Sim$ is
+a structure whose functions do not take $\mathcal{F}.\mathit{St}$ as an argument.
+The Lean type checker therefore enforces that the simulator only knows what
+$\mathcal{F}$ leaks.
+
+%======================================================================
+\section{The ideal functionality \texorpdfstring{$\F$}{F\_PDPr}}\label{sec:ideal}
+%======================================================================
+
+$\F$ is parametrised by a public catalog $\mathit{catalog}:\mathrm{AssetId}\to G$ and
+a tag function $\mathit{tag}$ (instantiated as $\HH$). It keeps the phase
+($\mathsf{idle}\to\mathsf{requested}\to\mathsf{provisioned}\to\mathsf{done}$), the
+requested asset id, the provisioned content, two flags $\mathit{pHasProof}$ and
+$\mathit{cHasContent}$, and the blamed party, if any.
+
+\begin{center}
+\begin{tabular}{@{}p{3.2cm}p{11.3cm}@{}}
+\toprule
+Input & Behaviour\\
+\midrule
+$C$: \textsf{request}$(a)$ & If idle: phase $\gets$ requested; leak \textsf{requested}$(a)$ to the adversary.\\
+$P$: \textsf{provision}$(m)$ & If requested and $\mathit{tag}(m)=\mathit{catalog}(a)$: store $m$, phase $\gets$ provisioned, leak \textsf{provisioned}$(a)$ (\emph{not} $m$). If the tag is wrong and $P$ is corrupt: done, blame $P$, publish \textsf{failed}$(P)$.\\
+Adv: \textsf{release} & If provisioned: \emph{atomically} give the proof to $P$, the content $m$ to $C$, and publish \textsf{settled}.\\
+Adv: \textsf{abort}$(b)$ & Only if $b$ is corrupt and the session is open: done, blame $b$, publish \textsf{failed}$(b)$.\\
+Adv: \textsf{proofOnly}, \textsf{contentOnly} & Only if $M$ is corrupt: give only one side.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Outputs addressed to a corrupted party go to the adversary instead (\lean{send}).
+These choices are deliberate, and each is forced by a gap in the original protocol:
+\begin{itemize}[nosep]
+  \item \emph{identifiable abort}: only a corrupt party can cause failure, and that
+        party is the one blamed (against the reputation-griefing attack);
+  \item \emph{atomic release}: with an honest mediator, proof and content are
+        delivered together (against the unfair-exchange gap);
+  \item a \emph{corrupt mediator} may withhold or deliver one side only, but it can
+        never learn $m$ or make the client accept a wrong asset.
+\end{itemize}
+
+Proved directly on $\F$ (file \lean{UC/FPDPr.lean}), for all reachable states:
+
+\begin{theorem}[Properties of $\F$]\label{thm:fprops}\leavevmode
+\begin{enumerate}[nosep]
+  \item \lean{fair}: if $M$ is honest, $\mathit{pHasProof} = \mathit{cHasContent}$.
+  \item \lean{content\_valid}, \lean{correct}: if $C$ obtains $m$, then
+        $\mathit{tag}(m)=\mathit{catalog}(a)$ for the requested $a$.
+  \item \lean{blame\_sound}: a blamed party is corrupt.
+  \item \lean{confidential}: if $C$ is honest, no message to the adversary contains $m$.
+\end{enumerate}
+\end{theorem}
+
+Since $\pihh$ emulates the ideal world built from $\F$ (Theorem~\ref{thm:main}), these properties transfer to the real protocol for
+every environment (Section~\ref{sec:consequences}).
+
+%======================================================================
+\section{The protocol \texorpdfstring{$\pihh$}{pi\_HH}}\label{sec:real}
+%======================================================================
+
+\subsection{Setting}
+
+Let $G$ be a group and $g\in G$ with $\mathrm{ord}(g)=q$. Define $\HH:\Zq\to G$,
+$\HH(x)=g^{x}$. Then $\HH$ is an injective homomorphism $(\Zq,+)\to(G,\cdot)$
+(\lean{HH\_add}, \lean{HH\_injective}). An asset $a$ is listed in the public catalog
+as $\HH_a = \HH(m_a)$.
+
+\subsection{Message flow (revised)}
+
+\begin{enumerate}[nosep,label=\arabic*.]
+  \item $C\to P$: $\mathsf{req}(a)$.
+  \item $P$: checks $\HH(m)=\HH_a$, samples $k\leftarrow\Zq$ uniformly, sets $c=m+k$.\\
+        $P\to C$: $c$ and $\sigma_P = \mathrm{Sign}_P(\HH(c))$.
+  \item $C$: checks $\HH(c)=\sigma_P$ (otherwise refuses) and signs $\sigma_C=\mathrm{Sign}_C(\HH(c))$.\\
+        $C\to P$: $\sigma_C$.
+  \item $P\to M$: $(\sigma_C,\sigma_P,k)$.
+  \item $M$: if $\sigma_C\neq\sigma_P$, blames $C$; if $\sigma_P\neq \HH_a\cdot\HH(k)$,
+        blames $P$; otherwise publishes $\mathsf{settled}(k,\sigma_P)$ on the ledger.
+  \item $P$ reads the ledger: the settlement is its proof of delivery.\\
+        $C$ reads $k$ from the ledger, \textbf{checks $\HH(c)=\HH_a\cdot\HH(k)$}, and outputs $c-k$.
+\end{enumerate}
+
+\subsection{Changes with respect to the paper, and why}
+
+The functional behaviour is unchanged: the same three roles, the same messages, the
+same catalog, and the same outcome (the client gets the asset; the provider gets a
+ledger-backed proof). The changes are:
+\begin{description}[nosep]
+  \item[Arithmetic in $\Zq$ with uniform $k$.] The prototype encrypts over $\mathbb{Z}$.
+        This allows a \emph{wraparound} attack: $c'=m+k+q t$ passes the mediator's
+        check but decrypts to $m+qt$ (\lean{gap\_wraparound}). It also leaks $m$ at the
+        edges of the range (\lean{gap\_int\_otp\_leak\_low/high}).
+  \item[Provider signature $\sigma_P$.] Without it, ``honest $C$, cheating $P$'' and
+        ``cheating $C$, honest $P$'' give the mediator the same view, so no blame rule
+        is correct in both cases (\lean{gap\_no\_blame}).
+  \item[Session-bound receipts.] Receipts that do not bind the session can be replayed
+        (\lean{gap\_replay}). In the model there is one session, and binding is
+        implicit in the ideal channel and signature hybrids.
+  \item[Client checks the released key.] Without this check, a corrupt mediator could
+        release a wrong $k'$ and make the honest client output $c-k'\neq m$, which no
+        ideal-world adversary can cause.
+  \item[Publicly verifiable ledger.] The paper says that ``the blockchain as a whole
+        will act as the mediator''. We make this explicit: anyone can check a
+        settlement against $\sigma_P$ and $\HH_a$, so even a corrupt mediator cannot
+        post an invalid settlement or a false failure.
+\end{description}
+
+\subsection{Hybrid model}
+
+\begin{itemize}[nosep]
+  \item $\mathcal{F}_{\mathrm{SC}}$ (secure channel): the adversary sees the type of each
+        message and controls delivery (command \textsf{deliver}). It sees the content
+        only when the receiver is corrupt, and chooses the content when the sender is
+        corrupt.
+  \item $\mathcal{F}_{\mathrm{SIG}}$ (signatures): a value counts as signed by $X$ only if
+        $X$, or the adversary when $X$ is corrupt, registered it. In the model, the
+        fields $\sigma_P,\sigma_C$ of the state \emph{are} this registry.
+  \item Ledger: public announcements \textsf{pub} are seen by everyone.
+\end{itemize}
+
+The adversary's commands are \textsf{deliver}; \textsf{cRequest}, \textsf{cReceipt}
+(for a corrupt $C$); \textsf{pSend}, \textsf{pBundle} (for a corrupt $P$); and
+\textsf{mSettle}, \textsf{mKey} (for a corrupt $M$). Because the protocol is
+sequential, at most one message is in transit at a time. A provider input that
+arrives before the request has been delivered is buffered
+(\lean{provPending}).
+
+%======================================================================
+\section{The simulator}\label{sec:sim}
+%======================================================================
+
+The simulator $\Sim$ runs a copy of the protocol's control flow (the phase, and which
+message is in transit). For the cryptographic values, it keeps only data it can know:
+values it sampled itself, values the adversary supplied, and values $\F$ leaked.
+
+\begin{description}
+  \item[On \textsf{provisioned}$(a)$ from $\F$] (provider honest):
+    \begin{itemize}[nosep]
+      \item if $C$ is honest, sample $k\leftarrow\Zq$ and set $\sigma_P := \HH_a\cdot\HH(k)$;
+      \item if $C$ is corrupt, sample $c\leftarrow\Zq$ and set $\sigma_P:=\HH(c)$.
+    \end{itemize}
+    In both cases, announce ``provider sent a ciphertext''.
+  \item[On \textsf{deliver}] advance its copy of the network as the real world would,
+    revealing contents exactly when the receiver is corrupt. When an honest $M$ would
+    decide, $\Sim$ checks the signatures it knows. On $\sigma_C\neq\sigma_P$ it sends
+    \textsf{abort}$(C)$. If $P$ is corrupt and $\sigma_P\neq\HH_a\HH(k)$, it sends
+    \textsf{abort}$(P)$. If $P$ is corrupt and the bundle is valid, it provisions
+    $\F$ on $P$'s behalf with $c-k$ and then sends \textsf{release}. Otherwise it
+    sends \textsf{release}.
+  \item[On \textsf{settled} from $\F$] publish $\mathsf{settled}(k^\ast,\sigma_P)$, where
+    $k^\ast = k$, except when $C$ is corrupt and $P$ is honest. In that case
+    $k^\ast = c - m$, with $m$ leaked by $\F$ at release time, because $C$ is corrupt.
+  \item[On \textsf{mSettle}, \textsf{mKey}$(k')$] (corrupt $M$): \textsf{release} if the
+    bundle is valid; \textsf{contentOnly} if $\sigma_P=\HH_a\HH(k')$.
+\end{description}
+
+%======================================================================
+\section{The main theorem and its proof}\label{sec:proof}
+%======================================================================
+
+\begin{theorem}[\lean{PDPrHH.emulates}]\label{thm:main}
+Let $\mathrm{ord}(g)=q$ and let $\mathit{corr}$ corrupt at most one party. Then
+the protocol $\pihh(\mathit{corr})$, in the hybrid model with
+$\mathcal{F}_{\mathrm{SC}}$, $\mathcal{F}_{\mathrm{SIG}}$ and the ledger, satisfies
+\[
+  \pihh(\mathit{corr}) \;\le\; \mathrm{idealWorld}\bigl(\F(\mathit{corr}),\,\Sim(\mathit{corr})\bigr).
+\]
+In particular (\lean{emulates\_honest}, \lean{emulates\_corrupt\_provider},
+\lean{emulates\_corrupt\_client}, \lean{emulates\_corrupt\_mediator}), this holds
+with no corruption and with each single corrupted party.
+\end{theorem}
+
+The proof applies Theorem~\ref{thm:statemap} with the following map and invariant.
+
+\paragraph{The state map $f$.} It sends a real state to a pair (state of $\F$, state of
+$\Sim$). The phase of $\F$ is \textsf{provisioned} as soon as an honest provider has
+committed to $m$. If $P$ is corrupt, $\F$'s phase stays \textsf{requested} until the
+simulator provisions it at settlement time. The content of $\F$ is $m$, or $c-k$
+when $P$ is corrupt and the session settled. The map $f$ \emph{forgets} the values the
+simulator cannot know: $k$, when $C$ is corrupt and $P$ is honest (the simulator holds $c$
+instead), and $c$, when both $C$ and $P$ are honest (the simulator holds $k$).
+
+\paragraph{The invariant.} In every reachable real state:
+\begin{enumerate}[nosep]
+  \item if $P$ is honest and has acted, then $\HH(m)=\HH_a$, $c=m+k$ and $\sigma_P=\HH(c)$;
+  \item if $C$ is honest and has signed, then $\sigma_C=\HH(c)=\sigma_P$;
+  \item phases where a corrupted party is ``holding the ball''
+        (\textsf{ctRecv}, \textsf{rcptRecv}, \textsf{mHas}) occur only if that party is corrupt;
+  \item \textsf{refused} implies $P$ is corrupt, and \textsf{failed} implies $P$ or $C$ is corrupt;
+  \item bookkeeping: a buffered provision only exists after a request, and so on.
+\end{enumerate}
+
+\paragraph{Where each ingredient is used.}
+\begin{itemize}
+  \item \emph{Homomorphism} (honest $P$, honest $C$). The simulator does not know $m$,
+    but it can set $\sigma_P=\HH_a\HH(k)$. By \lean{HH\_add} this equals
+    $\HH(m+k)=\HH(c)$, so the joint distribution of $(k,\sigma_P)$ is the same in both
+    worlds. For a corrupt $M$, this pair is exactly the bundle it sees.
+  \item \emph{Perfect one-time pad} (corrupt $C$). The adversary sees $c=m+k$. The
+    simulator samples $c$ uniformly. Lemma \lean{otp\_perfect},
+    $\mathrm{map}(k\mapsto m+k)(\mathcal{U}_{\Zq})=\mathcal{U}_{\Zq}$, is used as a
+    change of variables inside the commutation proof (\lean{bind\_shift}). At
+    settlement, the published key $c-m$ equals the real $k$ by clause~1 of the invariant.
+  \item \emph{Client's key check and injectivity} (corrupt $M$). A corrupt mediator
+    releasing $k'$ makes the real client output $c-k'$ only if $\HH(c)=\HH_a\HH(k')$.
+    With clause~1 this gives $\HH(k')=\HH(k)$, hence $k'=k$ by \lean{HH\_injective},
+    and the output is exactly $m$, which is what \textsf{contentOnly} gives in the
+    ideal world.
+  \item \emph{Signatures and the client's ciphertext check} (corrupt $P$). The honest
+    client signs only $\HH(c)=\sigma_P$. If the honest mediator settles, then
+    $\HH(c)=\HH_a\HH(k)$, so $\HH(c-k)=\HH_a$ (\lean{HH\_sub\_of}), and the simulator's
+    provisioning of $\F$ with $c-k$ is accepted. A cheating provider is therefore
+    either blamed, in both worlds, or forced to deliver a valid asset.
+\end{itemize}
+
+\paragraph{Proof engineering.} The commutation proof splits on the input
+(7 adversary commands, 2 party inputs), the corruption pattern ($2^3$, of which 4 are
+admissible), the real phase (12), the buffer flag and the asset id. Most of the
+resulting cases are closed by one call to Lean's \lean{simp} with the definitions
+unfolded and the invariant's facts in context. The remaining few, where a cryptographic
+fact is needed, are handled one by one. The only probabilistic cases are the two
+provision steps, and there both sides reduce to $\mathcal{U}_{\Zq}\mathbin{>\!\!>\!\!=}(\lambda k.\,\delta_{\dots})$.
+
+%======================================================================
+\section{Consequences for the real protocol}\label{sec:consequences}
+%======================================================================
+
+Perfect emulation is a statement about \emph{all} environments, so every property of
+$\F$ that an environment can observe holds in $\pihh$. For instance:
+\begin{itemize}[nosep]
+  \item \emph{Fair exchange with honest $M$.} An honest provider obtains a proof of delivery
+        exactly when the honest client obtains the asset, even if the other party is
+        corrupt.
+  \item \emph{Correct delivery.} An honest client only ever outputs the content $m$ with
+        $\HH(m)=\HH_a$, whoever is corrupt. In particular, a corrupt mediator cannot make
+        it output a wrong asset.
+  \item \emph{Correct blame.} The ledger never records a failure against an honest party.
+  \item \emph{Confidentiality.} With honest $C$, the adversary's whole view, including a
+        corrupt mediator's view of $k$ and $\sigma_P$, is simulatable without $m$.
+\end{itemize}
+Each item holds because an environment that tests it gets the same answer from the real
+and the ideal world, and in the ideal world the property is
+Theorem~\ref{thm:fprops}.
+
+%======================================================================
+\section{Gaps found in the original protocol and implementation}\label{sec:gaps}
+%======================================================================
+
+The formalization also contains theorems that \emph{exhibit} flaws in the original
+design and in the prototype implementation. Each is a concrete counterexample checked
+by Lean.
+
+\begin{longtable}{@{}p{0.6cm}p{9.6cm}p{4.6cm}@{}}
+\toprule
+\# & Gap & Lean theorem\\
+\midrule\endhead
+1 & Modular wraparound: $c'=k+m+qt$ passes the mediator's check, and the client decrypts $m+qt\ne m$. & \lean{HomHash.gap\_wraparound}\\
+2 & The integer ``OTP'' of the prototype leaks $m$ at the edges of the range. & \lean{gap\_int\_otp\_leak\_low/high}\\
+3 & The mediator receives $k$ and, with $c$, learns $m$: it must be trusted for confidentiality. & \lean{gap\_mediator\_learns}\\
+4 & Key reuse gives $c_1-c_2=m_1-m_2$. & \lean{gap\_key\_reuse}\\
+5 & $\HH(m)$ is public and deterministic, so low-entropy assets are open to dictionary attacks. & \lean{gap\_dictionary}\\
+6 & Not a fair exchange: the receipt reaches $P$ before $k$ reaches anyone. & \lean{Protocol.gap\_unfair}\\
+7 & No origin non-repudiation: the two cheating scenarios look the same to $M$, so blame is impossible. & \lean{gap\_no\_blame}\\
+8 & Receipts are not session-bound and can be replayed. & \lean{gap\_replay}\\
+9 & Content substitution: one receipt is valid for any catalog asset, using $k'=c-m_2$. & \lean{gap\_content\_substitution}\\
+10 & GHash variant: the error term comes from the provider, so there is no binding. & \lean{Paper.gap\_ghash\_no\_binding}\\
+11 & A dishonest client can permanently ruin an honest provider's reputation. & \lean{gap\_reputation\_griefing}\\
+12 & Delivered secrets are identical for all clients, so leaks are untraceable. & \lean{gap\_untraceable}\\
+13 & Handshake without forward secrecy; HKDF exhaustion leading to keystream reuse; unauthenticated resync (DoS). & \lean{Channel.*}\\
+\bottomrule
+\end{longtable}
+
+Gaps 1, 2, 6, 7, 8 and 9 are closed by the revised protocol: Theorem~\ref{thm:main}
+would be false without the corresponding change. Gap~3 is closed in the ideal sense:
+the mediator still sees $k$, but $k$ alone is independent of $m$, and the mediator
+never sees $c$. Theorem~\ref{thm:main} for corrupt $M$ is exactly the statement that its
+view is simulatable. A coalition of $M$ and $C$ learns $m$, as it would in the ideal
+world. Gap~5 is inherent in a public deterministic catalog and is outside the
+functionality. Gaps 10--13 concern variants and the implementation, not $\pihh$.
+
+%======================================================================
+\section{Limitations and threats to validity}\label{sec:limits}
+%======================================================================
+
+\begin{description}
+  \item[Hybrid model.] Channels, signatures and the ledger are ideal. Instantiating them
+    (for example, with an authenticated-encryption channel, EUF-CMA signatures and a
+    consensus protocol with a $1/3$ Byzantine bound) requires a composition theorem
+    and computational reductions. We have not mechanised either.
+  \item[Discrete logarithm.] Since $\HH_a$ is public, confidentiality of $m$ beyond what
+    $\HH_a$ reveals is information-theoretic here. Hardness of discrete logarithms only
+    matters for the gap-5 (dictionary) discussion, which the functionality does not
+    address.
+  \item[Single session, static corruption, at most one corrupt party.] Coalitions
+    ($C{+}M$, $P{+}M$) and multiple sessions are the next steps
+    (Section~\ref{sec:future}). Adaptive corruption is not considered.
+  \item[Sequential network.] At most one message is in transit, as the protocol is
+    sequential. Reordering is not modelled.
+  \item[Trusted base.] The Lean kernel, Mathlib's \lean{PMF}, and the faithfulness of the
+    model to the informal protocol. The last is the usual threat; we have tried to keep
+    the model close to the message flow and to state every change explicitly.
+\end{description}
+
+%======================================================================
+\section{Next steps}\label{sec:future}
+%======================================================================
+
+\begin{enumerate}[nosep]
+  \item Two-party coalitions, especially $C{+}M$, where the simulator obtains $m$ through
+        \textsf{contentOnly} and reconstructs $k=c-m$ for the bundle.
+  \item A negative result: the original protocol (without the client's key check) does
+        \emph{not} emulate $\F$. This shows the framework is not vacuous.
+  \item Multi-session parallel composition and a mechanised composition theorem.
+  \item Computational security with concrete bounds, to replace the hybrids.
+\end{enumerate}
+
+\appendix
+%======================================================================
+\section{Map from this report to the Lean sources}\label{app:map}
+%======================================================================
+
+\begin{longtable}{@{}p{6cm}p{8.5cm}@{}}
+\toprule
+Concept & Lean name (file)\\
+\midrule\endhead
+Machine, environment, execution & \lean{Machine}, \lean{Env}, \lean{exec}, \lean{output} (\lean{UC/Basic.lean})\\
+Perfect emulation & \lean{Emulates} (\lean{UC/Basic.lean})\\
+State-map criterion (Thm.~\ref{thm:statemap}) & \lean{StateMap}, \lean{emulates\_of\_stateMap} (\lean{UC/Emulation.lean})\\
+Ideal world (Def.~\ref{def:ideal}) & \lean{Functionality}, \lean{Simulator}, \lean{idealWorld} (\lean{UC/Ideal.lean})\\
+$\F$ and its properties & \lean{PDPr.step}, \lean{fair}, \lean{correct}, \lean{blame\_sound}, \lean{confidential} (\lean{UC/FPDPr.lean})\\
+$\HH$, homomorphism, injectivity, OTP & \lean{HH}, \lean{HH\_add}, \lean{HH\_injective}, \lean{otp\_perfect} (\lean{Mathlib/HomHashZMod.lean})\\
+Real protocol $\pihh$ & \lean{RSt}, \lean{realStep}, \lean{real} (\lean{UC/PDPrHH.lean})\\
+Simulator & \lean{SSt}, \lean{simAdv}, \lean{simLeak}, \lean{sim}, \lean{ideal} (\lean{UC/PDPrHH.lean})\\
+State map $f$ & \lean{fF}, \lean{fS}, \lean{fmap} (\lean{UC/PDPrHHMap.lean})\\
+Invariant, commutation, preservation & \lean{Inv}, \lean{comm\_party}, \lean{comm\_adv}, \lean{pres} (\lean{UC/PDPrHHSingle.lean})\\
+Main theorem (Thm.~\ref{thm:main}) & \lean{emulates}, \lean{emulates\_corrupt\_*} (\lean{UC/PDPrHHSingle.lean})\\
+\bottomrule
+\end{longtable}
+
+\paragraph{Reproducing.}
+\begin{lstlisting}
+cd docs/formal
+lake exe cache get      # prebuilt Mathlib
+lake build              # checks every proof
+\end{lstlisting}
+The toolchain is Lean \lean{v4.37.1} with Mathlib \lean{v4.37.1}. There is no
+\lean{sorry} anywhere in the development.
+
+\begin{thebibliography}{9}
+\bibitem{suc} R.~Canetti, A.~Cohen, Y.~Lindell. \emph{A Simpler Variant of Universally
+  Composable Security for Standard Multiparty Computation}. CRYPTO 2015.
+\bibitem{uc} R.~Canetti. \emph{Universally Composable Security: A New Paradigm for
+  Cryptographic Protocols}. FOCS 2001.
+\bibitem{lean} L.~de~Moura, S.~Ullrich. \emph{The Lean 4 Theorem Prover and Programming
+  Language}. CADE 2021.
+\bibitem{mathlib} The mathlib Community. \emph{The Lean Mathematical Library}. CPP 2020.
+\end{thebibliography}
+
+\end{document}

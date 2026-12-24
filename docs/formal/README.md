@@ -20,27 +20,33 @@ no máximo os axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
 |---|---|---|
 | `HomHash`, `Protocol`, `Channel`, `Paper` | gaps do protocolo, do artigo e da implementação (modelo em `ℤ`, que reproduz os erros do protótipo) | não |
 | `Mathlib/HomHashZMod` | protocolo corrigido em `ZMod q` sobre um grupo genérico: homomorfismo, injetividade, soundness exata, **sigilo perfeito como igualdade de `PMF`**, **simulador do mediador** | sim |
-| `UC/Basic` | esqueleto de um framework estilo SUC: máquinas reativas probabilísticas, ambiente, execução, emulação perfeita | sim |
-| `UC/FPDPr` | funcionalidade ideal `F_PDPr` e suas propriedades: justiça, correção, culpa correta, sigilo | sim |
+| `UC/*` | framework estilo SUC, `F_PDPr`, protocolo π_HH, simulador e prova de emulação (ver abaixo) | sim |
 
-## Rumo a UC: o que já existe
+## Prova de segurança simulation-based (UC/SUC)
 
-`UC/FPDPr.lean` define `F_PDPr` com as decisões que a análise forçou: abort identificável
-(só parte corrompida aborta e é culpada), entrega atômica de prova e conteúdo, mediador
-corrompido podendo reter ou entregar só um lado, mas sem aprender o conteúdo. Teoremas:
+**Relatório para leitura humana:** [`report/report.pdf`](report/report.pdf) (em inglês).
 
-* `fair`: com mediador honesto, `pHasProof = cHasContent` em todo estado alcançável;
-* `correct`: o cliente só recebe um ativo que confere com `HH(F)` do catálogo;
-* `blame_sound`: só partes corrompidas são culpadas (fecha o griefing do artigo);
-* `confidential`: com cliente honesto, nenhuma mensagem ao adversário contém o ativo.
+Resultado principal (`UC/PDPrHHSingle.lean`, `PDPrHH.emulates`): o protocolo revisado π_HH,
+no modelo híbrido com canal seguro ideal, assinaturas ideais e ledger publicamente
+verificável, **emula perfeitamente** `F_PDPr` com qualquer corrupção estática de no máximo
+uma parte (`emulates_honest`, `emulates_corrupt_provider`, `emulates_corrupt_client`,
+`emulates_corrupt_mediator`).
 
-Em `Mathlib/HomHashZMod.lean`, `mediator_view_simulatable` é o simulador do caso "mediador
-corrompido" do protocolo real, já como igualdade de distribuições.
+| Módulo | Conteúdo |
+|---|---|
+| `UC/Basic` | máquinas reativas probabilísticas, ambiente, execução, emulação perfeita |
+| `UC/Emulation` | critério de mapa de estados (bisimulação funcional) ⇒ emulação |
+| `UC/Ideal` | mundo ideal: funcionalidade + simulador + roteamento (o simulador não vê o estado de `F`) |
+| `UC/FPDPr` | `F_PDPr` e as suas propriedades: `fair`, `correct`, `blame_sound`, `confidential` |
+| `UC/PDPrHH` | protocolo real π_HH e simulador |
+| `UC/PDPrHHMap` | mapa de estados real → (F, S) |
+| `UC/PDPrHHSingle` | invariante, comutação, preservação e o teorema principal |
 
-**Próximos passos:** (1) combinador funcionalidade + simulador (roteamento da interface do
-adversário); (2) protocolo real π no modelo híbrido com `F_SC` e `F_SIG`; (3) simuladores
-por conjunto de corrompidos e a prova `Emulates π (F_PDPr ∘ S)`; (4) composição paralela
-de sessões e teorema de composição.
+Mudanças no protocolo exigidas pela prova (sem alterar a interação dos usuários):
+aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(HH(c))`; o
+**cliente confere a chave liberada** (`HH(c) = HH_aid · HH(k)`); e o ledger publica
+`(k, HH(c))` e é publicamente verificável, de modo que um mediador corrompido não publica
+liquidação inválida nem culpa falsa.
 
 ## Modelagem
 
