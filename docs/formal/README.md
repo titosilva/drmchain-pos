@@ -21,6 +21,7 @@ no máximo os axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
 | `HomHash`, `Protocol`, `Channel`, `Paper` | gaps do protocolo, do artigo e da implementação (modelo em `ℤ`, que reproduz os erros do protótipo) | não |
 | `Mathlib/HomHashZMod` | protocolo corrigido em `ZMod q` sobre um grupo genérico: homomorfismo, injetividade, soundness exata, **sigilo perfeito como igualdade de `PMF`**, **simulador do mediador** | sim |
 | `UC/*` | framework estilo SUC, `F_PDPr`, protocolo π_HH, simulador e prova de emulação (ver abaixo) | sim |
+| `PQ/*` | variante pós-quântica com hash em reticulado (Ajtai/SIS) e emulação aproximada (ver abaixo) | sim |
 
 ## Prova de segurança simulation-based (UC/SUC)
 
@@ -74,6 +75,35 @@ aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(H
 **cliente confere a chave liberada** (`HH(c) = HH_aid · HH(k)`); e o ledger publica
 `(k, HH(c))` e é publicamente verificável, de modo que um mediador corrompido não publica
 liquidação inválida nem culpa falsa.
+
+## Variante pós-quântica (`PQ/`)
+
+Shor quebra `g^m` no catálogo, ECDSA e ECDH. Assinaturas e canal trocam por ML-DSA/SLH-DSA e
+ML-KEM, e continuam atrás da interface do modelo híbrido. O hash do catálogo vira
+`H(x) = A·x mod q` (Ajtai), que continua homomórfico, então o fluxo de mensagens não muda.
+Duas mudanças são necessárias:
+
+* **noise flooding**: `k` uniforme na caixa `[-B,B]^L`, conteúdo curto (`‖m‖∞ ≤ M`);
+* **checagens de norma**: chave curta (mediador e cliente) e ciphertext curto (cliente).
+  Sem elas o estouro modular volta (`no_norm_check_attack`).
+
+| Módulo | Conteúdo |
+|---|---|
+| `UC/Distance` | distância ℓ₁ (`dist₁ = 2·TV`), emulação aproximada, mapa de estados aproximado (erro `n·δ`), *identical-until-bad* |
+| `PQ/Lattice` | `H_A`, SIS, `binding_to_SIS`, `no_norm_check_attack`, `flood_bound` |
+| `PQ/PDPrL` | protocolo π_L sobre um esquema abstrato, híbrido, evento ruim, simulador |
+| `PQ/PDPrL{Map,CommAdv,CommParty,Pres}` | mapa de estados, comutação (exata, exceto a provisão a cliente corrompido: `δ`) e preservação |
+| `PQ/PDPrLProof` | `real_close_ideal`, `bad_kernel` |
+| `PQ/PDPrLLattice` | instância: `lattice_good` (`δ = L·M·2/(2B+1)`), `lattice_bad_SIS`, `lattice_close_ideal` |
+
+**Teorema** (`real_close_ideal`): com provedor honesto e qualquer corrupção de `C` e `M`,
+para todo ambiente `Z` e horizonte `n`,
+`dist₁(real, ideal) ≤ 2·Pr[Bad] + n·δ`. `Bad` é o mediador corrompido liberar uma chave
+`k' ≠ k` que passa nas checagens. Num estado alcançável, isso dá `k − k'` curto, não nulo e no
+núcleo de `A`, ou seja, uma solução SIS (`lattice_bad_SIS`).
+
+Fica como próximo passo: os padrões com provedor corrompido. Eles precisam de um segundo
+evento ruim, conteúdo `m' ≠ m_a` aceito com o mesmo hash, que também é SIS.
 
 ## Modelagem
 
@@ -130,3 +160,4 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
    instanciar canal, assinaturas e ledger com primitivas reais.
 2. Corrupção adaptativa.
 3. Ligar o modelo simbólico de `Protocol.lean` à implementação em Go.
+4. PQ: padrões com provedor corrompido (segundo evento ruim) e custo da redução ao SIS.

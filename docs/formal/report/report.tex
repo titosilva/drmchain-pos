@@ -52,7 +52,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 3}
+\date{Version 4}
 
 \emergencystretch=3em
 \begin{document}
@@ -107,7 +107,11 @@ argument it can check rather than trust, we:
         static corruption pattern and any number of sessions
         (Sections~\ref{sec:sim}--\ref{sec:multi});
   \item prove that the client-side key check is necessary (Section~\ref{sec:negative});
-  \item derive real-world guarantees and completeness (Section~\ref{sec:consequences}).
+  \item derive real-world guarantees and completeness (Section~\ref{sec:consequences});
+  \item give a post-quantum variant with a lattice hash, and prove approximate
+        emulation for the honest-provider patterns, with error
+        $2\Pr[\mathrm{Bad}]+n\delta$, where $\delta$ comes from noise flooding and
+        $\mathrm{Bad}$ yields a SIS solution (Section~\ref{sec:pq}).
 \end{enumerate}
 Everything is mechanised: \lean{lake build} checks every proof, and
 \lean{\#print axioms} shows that every main theorem depends only on
@@ -636,6 +640,105 @@ Confidentiality is the emulation statement itself: the adversary's entire view i
 produced by a simulator that never sees $m$, unless $\F$ hands $m$ to a corrupt client.
 
 %======================================================================
+\section{A post-quantum variant}\label{sec:pq}
+%======================================================================
+
+Shor's algorithm breaks three components of $\pihh$: the catalog entries $g^{m}$ (from
+$\HH_a$ a quantum adversary computes $m$ directly), the ECDSA signatures, and the ECDH
+channel. Signatures and channels have standard replacements (ML-DSA or SLH-DSA, and an
+ML-KEM channel, FIPS~203--205), which stay behind the hybrid-model interface. The
+catalog hash, however, is part of the protocol logic, so we replace it and re-prove
+security (directory \lean{PQ/}).
+
+\subsection{The scheme}
+Let $A\in\mathbb{Z}_q^{n\times L}$ be public and $H(x)=A x \bmod q$ for $x\in\mathbb{Z}^L$
+(an Ajtai/SWIFFT-style hash). $H$ is a homomorphism, so the message flow of $\pihh$ is
+unchanged: $P$ sends $c=m+k$ with $\sigma_P=H(c)$, the receipt is $\sigma_C=H(c)$, the
+mediator checks $\sigma_P=\HH_a+H(k)$, and the client recovers $c-k$. Over $\mathbb{Z}$
+there is no perfect one-time pad, so two things change.
+\begin{itemize}
+  \item \textbf{Noise flooding.} The key is uniform in the box $[-B,B]^L$, and
+    content is short ($\|m\|_\infty\le M$). Then $c=m+k$ is statistically close to a
+    fresh key: \lean{flood\_bound} proves
+    $\mathrm{d}_1(m+\kappa,\kappa)\le (\sum_i|m_i|)\cdot 2/(2B+1)\le
+    \delta := L M\cdot 2/(2B+1)$.
+  \item \textbf{Norm checks.} The provider sends only short content. The mediator and
+    the client accept a key only if it is short ($\|k\|_\infty\le B$), and the client
+    accepts a ciphertext only if $\|c\|_\infty\le M+B$. Without the key-norm check, the
+    attack of gap~1 returns: \lean{no\_norm\_check\_attack} shows that
+    $k'=k+q e_i$ passes the linear check and decrypts wrongly.
+\end{itemize}
+Binding now comes from SIS. If $k\ne k'$ are both short and pass the check, then $k-k'$
+is a nonzero vector of norm at most $2B$ with $A(k-k')=0$ (\lean{binding\_to\_SIS}).
+
+\subsection{Approximate emulation}
+Perfect emulation is no longer available, so we use statistical distance. Here
+$\mathrm{d}_1(p,q)=\sum_x|p(x)-q(x)|$, which is twice the total variation, and
+$\pi$ \emph{$\varepsilon$-emulates} $\phi$ if
+$\mathrm{d}_1(\mathrm{out}_\pi(\Env,n),\mathrm{out}_\phi(\Env,n))\le\varepsilon(n)$ for
+every environment~$\Env$ (\lean{AEmulates}, file \lean{UC/Distance}). Two generic tools
+are proved.
+\begin{lemma}[Approximate state maps, \lean{aemulates\_of\_approxStateMap}]
+If a state map commutes with each step up to $\mathrm{d}_1\le\delta$ and preserves an
+invariant, then $\pi$ $(n\delta)$-emulates~$\phi$.
+\end{lemma}
+\begin{lemma}[Identical until bad, \lean{until\_bad}]
+If $\pi$ and $\pi'$ have the same step outside an event $\mathrm{Bad}$, then for
+every~$\Env$,
+$\mathrm{d}_1(\mathrm{exec}_\pi,\mathrm{exec}_{\pi'})\le 2\Pr_\pi[\mathrm{Bad}\text{ occurs within }n\text{ steps}]$.
+\end{lemma}
+
+\subsection{Result}
+The protocol $\pi_{\mathrm{L}}$ (\lean{PQ/PDPrL}) is $\pihh$ with these changes, for
+an abstract scheme: a homomorphism $H$, a key distribution~$\kappa$, and predicates
+$\mathit{okM},\mathit{okK},\mathit{okC}$. The scheme is \emph{good with error $\delta$}
+(\lean{Scheme.Good}) if keys drawn from $\kappa$ pass $\mathit{okK}$, short content
+plus a short key passes $\mathit{okC}$, and $\mathrm{d}_1(m+\kappa,\kappa)\le\delta$
+for every short~$m$. The proof uses a hybrid $\pi'_{\mathrm{L}}$ in which the honest
+client accepts from a corrupt mediator only the true key. The event
+$\mathrm{Bad}$ is that a corrupt mediator, with honest $P$ and $C$, releases some
+$k'\ne k$ that passes the checks.
+
+\begin{theorem}[\lean{real\_close\_ideal}]\label{thm:pq}
+Let the scheme be good with error $\delta$, and let the provider be honest, with any
+corruption of $C$ and $M$. For every environment $\Env$ and horizon $n$,
+\[
+  \mathrm{d}_1\bigl(\mathrm{out}_{\pi_{\mathrm{L}}}(\Env,n),\,
+                    \mathrm{out}_{\Ideal}(\Env,n)\bigr)
+  \;\le\; 2\Pr_{\pi_{\mathrm{L}}}[\mathrm{Bad}] + n\delta .
+\]
+\end{theorem}
+The simulator is the one from Section~\ref{sec:sim}, with one change: for a corrupt
+client it samples the ciphertext $c\leftarrow\kappa$ without knowing $m$. The state map
+commutes exactly at every step except the honest provision to a corrupt client, where
+it costs $\delta$ (\lean{bind\_shift\_approx}). The hybrid differs from $\pi_{\mathrm{L}}$
+only on $\mathrm{Bad}$ (\lean{step\_eq\_of\_not\_bad}).
+
+\begin{theorem}[\lean{bad\_kernel}, \lean{lattice\_bad\_SIS}]
+In every state satisfying the invariant, $\mathrm{Bad}$ yields $k\ne k'$, both accepted
+by $\mathit{okK}$, with $H(k-k')=0$. In the lattice instance, $k-k'$ is a SIS solution
+of norm $2B$ for~$A$.
+\end{theorem}
+
+\begin{corollary}[\lean{lattice\_good}, \lean{lattice\_close\_ideal}]
+For $H(x)=Ax\bmod q$, $\kappa$ uniform on $[-B,B]^L$ and content of norm at most $M$,
+Theorem~\ref{thm:pq} holds with $\delta=LM\cdot 2/(2B+1)$. Taking $B\ge LM\,2^{\lambda}$
+gives $\delta\le 2^{1-\lambda}$ per step. The term $\Pr[\mathrm{Bad}]$ is bounded by
+the advantage of an adversary that runs the execution and outputs $k-k'$. We do not
+formalize the cost of running $\Env$ itself, which is the usual step of turning a
+reduction into a running-time statement.
+\end{corollary}
+
+\paragraph{Scope.} The theorem covers the four patterns with an honest provider (none,
+$C$, $M$, $C{+}M$). These are the patterns where confidentiality (flooding) and the
+mediator's binding (SIS) matter. With a corrupt provider, the exact argument of
+$\pihh$ used $\HH(m)=\HH_a\Rightarrow m=m_a$. Over a lattice, a provider can deliver a
+long preimage $m'\ne m_a$ of $\HH_a$. The client's norm check on $c$ bounds $m'$ only
+up to $M+2B$, so a second bad event is needed: an accepted content other than $m_a$
+with the same hash, which is again a SIS solution. Formalizing it follows the same
+identical-until-bad pattern and is left as future work.
+
+%======================================================================
 \section{Gaps found in the original protocol and implementation}\label{sec:gaps}
 %======================================================================
 
@@ -682,6 +785,10 @@ implementation.
   \item[Discrete logarithm.] Since $\HH_a$ is public, the confidentiality we prove is
     relative to $\HH_a$ and information-theoretic. Hardness of discrete logarithms
     matters only for the dictionary discussion (gap~5).
+  \item[Post-quantum.] Theorem~\ref{thm:pq} is statistical relative to a bad event, and
+    covers only honest-provider patterns (Section~\ref{sec:pq}). The bound on
+    $\Pr[\mathrm{Bad}]$ by SIS is a structural reduction (extraction of the solution from
+    the state); running time is not formalized.
   \item[Static corruption.] Adaptive corruption is not modelled.
   \item[Sequential network.] At most one message is in transit, and reordering is not
     modelled. This matches the protocol's sequential structure.
@@ -721,6 +828,11 @@ $\pihh$ in a larger protocol & \lean{emulates\_in\_context} (\lean{UC/PDPrHHComp
 Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_check} (\lean{UC/PDPrHHNegative})\\
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
+Statistical distance, approximate emulation, identical until bad & \lean{dist₁}, \lean{AEmulates}, \lean{ApproxStateMap}, \lean{aemulates\_of\_approxStateMap}, \lean{until\_bad} (\lean{UC/Distance})\\
+Lattice hash, SIS, flooding & \lean{H}, \lean{SISsol}, \lean{binding\_to\_SIS}, \lean{no\_norm\_check\_attack}, \lean{flood\_bound} (\lean{PQ/Lattice})\\
+PQ protocol, simulator, bad event & \lean{rstep}, \lean{real}, \lean{hyb}, \lean{Bad}, \lean{ideal} (\lean{PQ/PDPrL})\\
+PQ proof (Thm.~\ref{thm:pq}) & \lean{Scheme.Good}, \lean{Inv}, \lean{comm\_adv}, \lean{comm\_party}, \lean{pres}, \lean{real\_close\_ideal}, \lean{bad\_kernel} (\lean{PQ/PDPrL\{Map,CommAdv,CommParty,Pres,Proof\}})\\
+Lattice instance & \lean{latticeScheme}, \lean{lattice\_good}, \lean{lattice\_bad\_SIS}, \lean{lattice\_close\_ideal} (\lean{PQ/PDPrLLattice})\\
 \bottomrule
 \end{longtable}
 
