@@ -156,6 +156,11 @@ $\mathrm{output}(\pi,\Env,n) = \mathrm{output}(\phi,\Env,n)$ for every environme
 $\Env$ and every $n$.
 \end{definition}
 Emulation is reflexive and transitive (\lean{Emulates.refl}, \lean{Emulates.trans}).
+Comparing only a final bit loses nothing, because the environment is arbitrary. If
+$\pi\le\phi$, the distribution of the environment's \emph{entire final state} is the
+same in both worlds (\lean{view\_eq}). That state includes its inputs, every output it
+observed, and its random choices. The proof uses, for each state $x$, the environment
+that guesses $1$ exactly when it ends in $x$.
 
 \paragraph{Dummy adversary and corruptions.}
 As in UC and SUC, the adversary is the \emph{dummy} adversary: it forwards everything
@@ -643,6 +648,7 @@ implementation.
 Concept & Lean name (file under \lean{DrmFormal/})\\
 \midrule\endhead
 Machine, environment, emulation & \lean{Machine}, \lean{Env}, \lean{exec}, \lean{Emulates} (\lean{UC/Basic})\\
+Full view & \lean{view}, \lean{view\_eq} (\lean{UC/View}); \lean{real\_view\_eq}\\
 State maps (Thm.~\ref{thm:statemap}) & \lean{StateMap}, \lean{emulates\_of\_stateMap}, \lean{StateMap.reach} (\lean{UC/Emulation})\\
 Ideal world, simulator constraints & \lean{Functionality}, \lean{Simulator}, \lean{idealWorld}, \lean{handle\_out}, \lean{ideal\_out\_source} (\lean{UC/Ideal})\\
 Parallel sessions (Thm.~\ref{thm:multi}) & \lean{Machine.multi}, \lean{StateMap.multi} (\lean{UC/MultiSession})\\

@@ -1,4 +1,5 @@
 import DrmFormal.UC.PDPrHHProof
+import DrmFormal.UC.View
 
 /-!
 # Garantias do protocolo real, herdadas de `F_PDPr`
@@ -97,5 +98,14 @@ theorem real_fair (hg : orderOf g = q) (hM : corr .mediator = false)
   have hF := ideal_reach _ _ _ _ _ _ _ _ hr
   have := fair (params g catalog) corr hM hF
   simpa [stateMap, fmap, fF, hPC] using this
+
+/-- **Visão inteira.** Para todo ambiente e todo número de ativações, a distribuição
+da visão completa do ambiente (inclusive tudo o que o adversário viu) é a mesma no
+protocolo real e no mundo ideal. -/
+theorem real_view_eq (hg : orderOf g = q) (Z : Env (Input q G AssetId) (EOut q G AssetId))
+    (n : ℕ) :
+    view (real g catalog corr) Z n (real g catalog corr).init Z.init =
+      view (ideal g catalog corr) Z n (ideal g catalog corr).init Z.init :=
+  view_eq (emulates g catalog corr hg) Z n
 
 end DrmFormal.UC.PDPrHH
