@@ -37,6 +37,16 @@ dono produz a própria assinatura.
 | 11 | O HKDF se esgota (8160 B): depois de 168 selagens, `Update` falha em silêncio e chave, IV e `seq` se repetem. Isso dá keystream OFB reutilizado e replay. As confirmações consomem o mesmo fluxo. | `gossipseal.go` | `gap_hkdf_exhaustion`, `gap_keystream_reuse` |
 | 12 | A "recuperação" de `seq > current` roda antes de checar o MAC: um pacote forjado faz a próxima mensagem honesta fechar a conexão (DoS). `Type` e `SessionId` também ficam fora do MAC. | `gossiptunnel.go` | `gap_unauth_resync_dos` |
 
+### Gaps específicos do artigo JBCS 2025 (`Paper.lean`)
+
+Veja `docs/analise-jbcs-2025.md` para a análise completa.
+
+| Gap | Teorema |
+|-----|---------|
+| GHash/GCrypt: o erro `c_ε` vem do provedor, então não há binding nenhum | `Paper.gap_ghash_no_binding` |
+| Cliente desonesto zera para sempre a reputação `T(p)` de um provedor honesto | `Paper.gap_reputation_griefing`, `trust_permanent` |
+| Detecção de traidores: o segredo entregue é igual para todos, então o vazamento não é rastreável | `Paper.gap_untraceable` |
+
 ### Correções provadas
 
 * `HomHash.soundness_exact`: com blocos canônicos `0 ≤ F < q` e decifração em `ℤ/q`, passar na verificação implica recuperar exatamente `F`.
