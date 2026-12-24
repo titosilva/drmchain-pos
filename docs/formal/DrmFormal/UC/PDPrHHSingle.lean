@@ -173,4 +173,115 @@ theorem comm_party (hg : orderOf g = q) (hc : AtMostOne corr) (s : RSt q G Asset
     | (refine congrArg (PMF.bind _) (funext fun k => ?_); simp [HH_add g hg, hm]; done)
     | (refine bind_shift g hg m _ _ (fun k => ?_); simp; done)
 
+/-! ## Preservação do invariante -/
+
+set_option maxHeartbeats 4000000 in
+theorem pres (hg : orderOf g = q) (hc : AtMostOne corr) (s : RSt q G AssetId)
+    (hs : Inv g catalog corr s) (i : Input q G AssetId) :
+    ∀ so ∈ (realStep g catalog corr s i).support, Inv g catalog corr so.1 := by
+  intro so hso
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := hs
+  obtain ⟨hc1, hc2⟩ := hc
+  rcases i with ⟨p, x⟩ | a
+  · rcases p <;> rcases x with a | m <;> simp only [realStep] at hso
+    case provider.provision =>
+      rcases ha : s.aid with _ | a <;> simp only [ha] at hso
+      · simp at hso; subst hso; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+      · split_ifs at hso with c1 c2
+        · simp only [PMF.support_map, Set.mem_image] at hso
+          obtain ⟨k, -, rfl⟩ := hso
+          simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt]
+        · simp only [PMF.support_map, Set.mem_image] at hso
+          obtain ⟨k, -, rfl⟩ := hso
+          simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt]
+        · simp at hso; subst hso; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+    all_goals (simp only [PMF.support_pure, Set.mem_singleton_iff] at hso; subst hso)
+    all_goals (try split_ifs) <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt]
+  · rcases a with _ | a | v | ⟨c, v⟩ | k | _ | k <;> simp only [realStep] at hso
+    all_goals (simp only [PMF.support_pure, Set.mem_singleton_iff] at hso; subst hso)
+    all_goals
+      cases hP : corr .provider <;> cases hC : corr .client <;> cases hM : corr .mediator <;>
+        simp only [hP, hC, hM, Bool.true_eq_false, false_implies, true_implies, and_false,
+          and_true, false_and, true_and, imp_false, not_true_eq_false] at hc1 hc2 h3 h4 h5 h6 h7 h8 h9 h10
+    all_goals
+      rcases hph : s.phase <;> cases hp : s.provPending <;> rcases ha : s.aid with _ | a <;>
+      (try (have hx : s.provPending = true ∨ s.phase.afterCt = true := by
+              simp [hph, hp, RPhase.afterCt]
+            obtain ⟨a', ha', hm, hc, hsig⟩ := h4 hx
+            obtain ⟨k1, k2, k3⟩ := ct_facts g catalog hg ha' hm hc hsig)) <;>
+      (try (have hy : s.phase.afterRcpt = true := by simp [hph, RPhase.afterRcpt]
+            obtain ⟨r1, r2⟩ := h5 hy)) <;>
+      first
+        | (simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]; done)
+        | skip
+    case deliver.true.false.false.ctSent.false.some =>
+      by_cases hx : HH g s.c = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+    case deliver.false.true.false.bundleSent.false.some =>
+      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+    case deliver.false.true.false.bundleSent.true.some =>
+      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+    case deliver.true.false.false.bundleSent.false.some =>
+      by_cases hx : HH g s.c = catalog a * HH g s.k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+    case mKey.false.false.true.mHas.false.some =>
+      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+    case mKey.false.false.true.mHas.true.some =>
+      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+
+/-! ## Teorema principal -/
+
+theorem comm (hg : orderOf g = q) (hc : AtMostOne corr) (s : RSt q G AssetId)
+    (hs : Inv g catalog corr s) (i : Input q G AssetId) :
+    (realStep g catalog corr s i).map (Prod.map (fmap corr) id)
+      = (ideal g catalog corr).step (fmap corr s) i := by
+  rcases i with ⟨p, x⟩ | a
+  · exact comm_party g catalog corr hg hc s hs p x
+  · exact comm_adv g catalog corr hg hc s hs a
+
+/-- O mapa de estados real → ideal. -/
+noncomputable def stateMap (hg : orderOf g = q) (hc : AtMostOne corr) :
+    StateMap (real g catalog corr (q := q) (AssetId := AssetId)) (ideal g catalog corr) where
+  f := fmap corr
+  Inv := Inv g catalog corr
+  init := by
+    simp only [real, ideal, idealWorld, fmap, fF, fS, Fph, Fcontent, Fpdpr, sim]
+    split_ifs <;> rfl
+  invInit := by simp [Inv, real, RPhase.afterCt, RPhase.afterRcpt]
+  comm := comm g catalog corr hg hc
+  pres := pres g catalog corr hg hc
+
+/-- **Teorema.** Com no máximo uma parte corrompida (estática), o protocolo π_HH no
+modelo híbrido (`F_SC`, `F_SIG`, ledger) emula perfeitamente `F_PDPr`: para todo
+ambiente e todo horizonte, a distribuição do bit de saída é a mesma nos dois mundos. -/
+theorem emulates (hg : orderOf g = q) (hc : AtMostOne corr) :
+    Emulates (real g catalog corr (q := q) (AssetId := AssetId)) (ideal g catalog corr) :=
+  emulates_of_stateMap (stateMap g catalog corr hg hc)
+
+/-! ### Os quatro casos -/
+
+def honestAll : Corruption := fun _ => false
+def only (p : Party) : Corruption := fun p' => decide (p' = p)
+
+theorem atMostOne_honest : AtMostOne honestAll := by simp [AtMostOne, honestAll]
+theorem atMostOne_only (p : Party) : AtMostOne (only p) := by
+  cases p <;> simp [AtMostOne, only]
+
+theorem emulates_honest (hg : orderOf g = q) :
+    Emulates (real g catalog honestAll (q := q) (AssetId := AssetId)) (ideal g catalog honestAll) :=
+  emulates g catalog _ hg atMostOne_honest
+
+theorem emulates_corrupt_provider (hg : orderOf g = q) :
+    Emulates (real g catalog (only .provider) (q := q) (AssetId := AssetId))
+      (ideal g catalog (only .provider)) :=
+  emulates g catalog _ hg (atMostOne_only _)
+
+theorem emulates_corrupt_client (hg : orderOf g = q) :
+    Emulates (real g catalog (only .client) (q := q) (AssetId := AssetId))
+      (ideal g catalog (only .client)) :=
+  emulates g catalog _ hg (atMostOne_only _)
+
+theorem emulates_corrupt_mediator (hg : orderOf g = q) :
+    Emulates (real g catalog (only .mediator) (q := q) (AssetId := AssetId))
+      (ideal g catalog (only .mediator)) :=
+  emulates g catalog _ hg (atMostOne_only _)
+
 end DrmFormal.UC.PDPrHH
