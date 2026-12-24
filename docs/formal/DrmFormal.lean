@@ -21,3 +21,10 @@ import DrmFormal.UC.Composition
 import DrmFormal.UC.PDPrHHCompose
 import DrmFormal.UC.Distance
 import DrmFormal.PQ.Lattice
+import DrmFormal.PQ.PDPrL
+import DrmFormal.PQ.PDPrLMap
+import DrmFormal.PQ.PDPrLCommAdv
+import DrmFormal.PQ.PDPrLCommParty
+import DrmFormal.PQ.PDPrLPres
+import DrmFormal.PQ.PDPrLProof
+import DrmFormal.PQ.PDPrLLattice
