@@ -21,9 +21,12 @@ No mundo ideal:
    as demais (vazamentos, saídas para partes corrompidas, avisos públicos) vão para
    `S`, que as traduz em saídas para o ambiente.
 
-`S` não vê o estado de `F`: só recebe o que `F` envia ao adversário. Isso é
-garantido pelos tipos, porque `Simulator` não recebe nenhum argumento do tipo de
-estado de `F`.
+Três restrições valem por construção:
+* `S` não vê o estado de `F`, só o que `F` lhe envia: `Simulator` não recebe
+  nenhum argumento do tipo de estado de `F`;
+* `S` não produz saídas de partes honestas: as suas saídas têm tipo `AOut`;
+* `S` só aciona `F` pela interface do adversário ou em nome de partes corrompidas:
+  as entradas que `S` gera passam pelo filtro `simOk`.
 -/
 
 namespace DrmFormal.UC
@@ -70,7 +73,8 @@ noncomputable def handle (S : Simulator EAdv FIn FLeak AOut) (injA : AOut → EO
 
 /-- O mundo ideal como máquina. -/
 noncomputable def idealWorld (F : Functionality FIn FOut) (S : Simulator EAdv FIn FLeak AOut)
-    (injA : AOut → EOut) (route : FOut → EOut ⊕ FLeak) (toF : Party → PIn → FIn) (corr : Party → Bool) :
+    (injA : AOut → EOut) (route : FOut → EOut ⊕ FLeak) (toF : Party → PIn → FIn)
+    (simOk : FIn → Bool) (corr : Party → Bool) :
     Machine (EIn Party PIn EAdv) EOut where
   St   := F.St × S.St
   init := (F.init, S.init)
@@ -83,7 +87,7 @@ noncomputable def idealWorld (F : Functionality FIn FOut) (S : Simulator EAdv FI
           (handle S injA route st.2 r.2).map fun h => ((r.1, h.1), h.2)
     | .adv a =>
         (S.onAdv st.2 a).bind fun r =>
-          let rf := runF F st.1 r.2.2
+          let rf := runF F st.1 (r.2.2.filter simOk)
           (handle S injA route r.1 rf.2).map fun h => ((rf.1, h.1), r.2.1.map injA ++ h.2)
 
 end DrmFormal.UC

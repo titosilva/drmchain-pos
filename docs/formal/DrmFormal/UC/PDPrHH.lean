@@ -249,6 +249,11 @@ def route : Out (ZMod q) AssetId → EOut q G AssetId ⊕ Out (ZMod q) AssetId
 
 def toF (p : Party) (x : PIn q AssetId) : In (ZMod q) AssetId := .party p x
 
+/-- O simulador só fala por partes corrompidas ou pela interface do adversário. -/
+def simOk : In (ZMod q) AssetId → Bool
+  | .party p _ => corr p
+  | .adv _     => true
+
 /-- Estado do simulador. Ele espelha a fase do protocolo real e guarda só valores
 que pode conhecer: os que ele mesmo sorteou, os que o adversário lhe deu e os que
 `F` vazou. -/
@@ -368,6 +373,6 @@ noncomputable def sim : Simulator (AdvCmd q G AssetId) (In (ZMod q) AssetId)
   onLeak := simLeak g catalog corr
 
 noncomputable def ideal : Machine (Input q G AssetId) (EOut q G AssetId) :=
-  idealWorld (Fpdpr g catalog corr) (sim g catalog corr) AOut.inj route toF corr
+  idealWorld (Fpdpr g catalog corr) (sim g catalog corr) AOut.inj route toF (simOk corr) corr
 
 end DrmFormal.UC.PDPrHH

@@ -80,7 +80,7 @@ theorem HH_sub_iff (hg : orderOf g = q) (c k : ZMod q) (t : G) :
 
 macro "pdpr_simp"  : tactic => `(tactic| simp_all [step, fmap, fF, fS, Fph, Fcontent, handle,
   route, simLeak, runF, verify, settleOut, SSt.keyOut, send, RPhase.afterCt, RPhase.afterRcpt,
-  PMF.pure_map, params, failOut, failOutR, AOut.inj])
+  PMF.pure_map, params, failOut, failOutR, AOut.inj, simOk, List.filter])
 
 /-! ## Comutação -/
 
