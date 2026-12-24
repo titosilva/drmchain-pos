@@ -285,6 +285,17 @@ a mutual induction on the remaining budget (\lean{Main}, \lean{Loop}). Once the 
 is spent, $\Env'$ is frozen: its guess no longer changes (\lean{frozen}).
 \end{proof}
 
+\begin{remark}[Arbitrary adversaries]
+In UC, security against the dummy adversary implies security against every adversary.
+Theorem~\ref{thm:compose} gives this here. A real-world adversary $\mathcal{A}$ is a
+context that forwards the honest parties' inputs and outputs unchanged, and turns the
+environment's commands into commands on the protocol's adversary interface. So
+$\mathcal{A}[\pi]\le\mathcal{A}[\phi]$, and the composite $\mathcal{A}[\Ideal(\mathcal{F},\Sim)]$
+plays the role of the ideal world with simulator ``$\Sim$ driven by $\mathcal{A}$''. The
+bound $B$ requires that $\mathcal{A}$ issue finitely many commands per activation, which
+is the usual requirement.
+\end{remark}
+
 \subsection{Transfer of safety properties}
 
 A \emph{safety property over outputs} is a predicate $\mathit{Bad}$ on the list of
