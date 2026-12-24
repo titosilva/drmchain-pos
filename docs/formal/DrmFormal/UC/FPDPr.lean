@@ -213,4 +213,30 @@ theorem confidential (P : Params Asset AssetId Tag) (corr : Corruption)
   · rcases x <;> simp only [step, send, failOut] at ho <;>
       (try split at ho) <;> (try split_ifs at ho) <;> (try split_ifs at ho) <;> simp_all
 
+/-- O conteúdo registrado só muda com `provision`. -/
+theorem content_step (P : Params Asset AssetId Tag) (corr : Corruption)
+    (s : St Asset AssetId) (i : In Asset AssetId) :
+    (step P corr s i).1.content = s.content ∨
+      ∃ m, i = .party .provider (.provision m) ∧ (step P corr s i).1.content = some m := by
+  rcases i with ⟨p, x⟩ | x
+  · rcases p <;> rcases x with a | m <;> simp only [step] <;>
+      (try split) <;> (try split_ifs) <;> simp_all
+  · rcases x <;> simp only [step] <;> (try split) <;> (try split_ifs) <;> simp_all
+
+/-- Toda entrega de conteúdo ao cliente (honesto ou, via adversário, corrompido)
+é exatamente o conteúdo registrado. -/
+theorem out_content (P : Params Asset AssetId Tag) (corr : Corruption)
+    (s : St Asset AssetId) (i : In Asset AssetId) (o : Out Asset AssetId)
+    (ho : o ∈ (step P corr s i).2) (x : Asset) (hx : o.msg = .content x) :
+    s.content = some x := by
+  obtain ⟨d, msg⟩ := o
+  simp only at hx
+  subst hx
+  rcases i with ⟨p, y⟩ | y
+  · rcases p <;> rcases y <;> simp only [step, failOut, send] at ho <;>
+      (try split at ho) <;> (try split_ifs at ho) <;> (try split at ho) <;>
+      (try split_ifs at ho) <;> simp_all
+  · rcases y <;> simp only [step, send, failOut] at ho <;>
+      (try split at ho) <;> (try split_ifs at ho) <;> (try split_ifs at ho) <;> simp_all
+
 end DrmFormal.UC.PDPr
