@@ -26,21 +26,39 @@ no máximo os axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
 
 **Relatório para leitura humana:** [`report/report.pdf`](report/report.pdf) (em inglês).
 
-Resultado principal (`UC/PDPrHHSingle.lean`, `PDPrHH.emulates`): o protocolo revisado π_HH,
-no modelo híbrido com canal seguro ideal, assinaturas ideais e ledger publicamente
-verificável, **emula perfeitamente** `F_PDPr` com qualquer corrupção estática de no máximo
-uma parte (`emulates_honest`, `emulates_corrupt_provider`, `emulates_corrupt_client`,
-`emulates_corrupt_mediator`).
+Resultados principais (todos sem `sorry`; `#print axioms` mostra só `propext`,
+`Classical.choice` e `Quot.sound`):
+
+* **`PDPrHH.emulates`**: o protocolo revisado π_HH, no modelo híbrido com canal seguro
+  ideal, assinaturas ideais e ledger publicamente verificável, **emula perfeitamente**
+  `F_PDPr` para **todo padrão de corrupção estática**, inclusive coalizões.
+* **`emulates_multi_session`**: o mesmo vale para qualquer número de sessões em
+  paralelo, cada uma com o próprio padrão de corrupção.
+* **`no_simulator_without_key_check`**: sem a verificação da chave pelo cliente (como no
+  artigo original), **nenhum** simulador existe se o mediador estiver corrompido.
+* **`safe_transfer`** e corolários: propriedades de segurança de `F_PDPr` valem no
+  protocolo real. São elas `real_correct` (cliente honesto só recebe conteúdo do
+  catálogo), `real_blame_sound` (nenhuma parte honesta é culpada) e `real_fair` (com
+  mediador honesto, prova de entrega ⇔ conteúdo entregue).
+
+O simulador é restrito por tipos: não vê o estado de `F`, não produz saídas de partes
+honestas e só envia entradas a `F` em nome de partes corrompidas.
 
 | Módulo | Conteúdo |
 |---|---|
 | `UC/Basic` | máquinas reativas probabilísticas, ambiente, execução, emulação perfeita |
-| `UC/Emulation` | critério de mapa de estados (bisimulação funcional) ⇒ emulação |
-| `UC/Ideal` | mundo ideal: funcionalidade + simulador + roteamento (o simulador não vê o estado de `F`) |
-| `UC/FPDPr` | `F_PDPr` e as suas propriedades: `fair`, `correct`, `blame_sound`, `confidential` |
+| `UC/Emulation` | critério de mapa de estados ⇒ emulação; alcançabilidade via mapa |
+| `UC/Ideal` | mundo ideal: funcionalidade + simulador + roteamento; origem das saídas |
+| `UC/Safety` | transferência de propriedades de segurança do ideal para o real |
+| `UC/MultiSession` | composição paralela de sessões |
+| `UC/FPDPr` | `F_PDPr` e suas propriedades: `fair`, `correct`, `blame_sound`, `confidential` |
 | `UC/PDPrHH` | protocolo real π_HH e simulador |
 | `UC/PDPrHHMap` | mapa de estados real → (F, S) |
-| `UC/PDPrHHSingle` | invariante, comutação, preservação e o teorema principal |
+| `UC/PDPrHH{Inv,CommAdv,CommParty,Pres}` | invariante, comutação e preservação |
+| `UC/PDPrHHProof` | teorema principal |
+| `UC/PDPrHHMulti` | múltiplas sessões |
+| `UC/PDPrHHNegative` | resultado negativo (verificação da chave é necessária) |
+| `UC/PDPrHHConsequences` | garantias no protocolo real |
 
 Mudanças no protocolo exigidas pela prova (sem alterar a interação dos usuários):
 aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(HH(c))`; o
@@ -99,6 +117,7 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
 
 ## Próximos passos sugeridos
 
-1. Fazer o cliente assinar `(r, fileId, providerId, HH(E))` e o provedor assinar `(r, fileId, HH(E))` ao enviar `E`. Isso fecha os gaps 7–9; o próximo passo é provar que a culpa passa a ser decidível.
-2. Formalizar o modelo ideal como funcionalidade (máquina de estados) e enunciar a simulação para o caso de mediador corrompido.
-3. Se for preciso raciocinar sobre probabilidade ou grupos concretos, migrar para Mathlib (`ZMod q`, `MonoidHom`).
+1. Teorema de composição geral (substituir híbridos por subprotocolos) e emulação
+   computacional, para instanciar canal, assinaturas e ledger com primitivas reais.
+2. Corrupção adaptativa.
+3. Ligar o modelo simbólico de `Protocol.lean` à implementação em Go.
