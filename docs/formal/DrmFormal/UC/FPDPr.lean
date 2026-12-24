@@ -247,4 +247,18 @@ theorem out_content (P : Params Asset AssetId Tag) (corr : Corruption)
   · rcases y <;> simp only [step, send, failOut] at ho <;>
       (try split at ho) <;> (try split_ifs at ho) <;> (try split_ifs at ho) <;> simp_all
 
+/-- Toda notificação de falha de `F` culpa uma parte corrompida. -/
+theorem out_failed (P : Params Asset AssetId Tag) (corr : Corruption)
+    (s : St Asset AssetId) (i : In Asset AssetId) (o : Out Asset AssetId)
+    (ho : o ∈ (step P corr s i).2) (b : Party) (hb : o.msg = .failed b) : corr b = true := by
+  obtain ⟨d, msg⟩ := o
+  simp only at hb
+  subst hb
+  rcases i with ⟨p, y⟩ | y
+  · rcases p <;> rcases y <;> simp only [step, failOut, send] at ho <;>
+      (try split at ho) <;> (try split_ifs at ho) <;> (try split at ho) <;>
+      (try split_ifs at ho) <;> first | (simp_all; done) | aesop
+  · rcases y <;> simp only [step, send, failOut] at ho <;>
+      (try split at ho) <;> (try split_ifs at ho) <;> (try split_ifs at ho) <;> first | (simp_all; done) | aesop
+
 end DrmFormal.UC.PDPr

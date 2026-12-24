@@ -1,4 +1,5 @@
 import DrmFormal.UC.Basic
+import DrmFormal.UC.Safety
 import Mathlib.Probability.ProbabilityMassFunction.Constructions
 
 /-!
@@ -63,5 +64,20 @@ theorem emulates_of_stateMap {I O : Type} {π φ : Machine I O} (M : StateMap π
   intro Z n
   unfold output
   rw [exec_eq_of_stateMap M Z n _ _ M.invInit, M.init]
+
+/-- Um mapa de estados leva estados alcançáveis a estados alcançáveis que satisfazem o
+invariante. Com isso, invariantes da funcionalidade ideal valem, via `f`, nos estados
+alcançáveis do protocolo real. -/
+theorem StateMap.reach {I O : Type} {π φ : Machine I O} (M : StateMap π φ) {s : π.St}
+    (h : MReach π s) : M.Inv s ∧ MReach φ (M.f s) := by
+  induction h with
+  | init => exact ⟨M.invInit, M.init ▸ .init⟩
+  | @step s' i so hs hso ih =>
+    obtain ⟨hinv, hr⟩ := ih
+    refine ⟨M.pres _ hinv i so hso, ?_⟩
+    have hmem : (M.f so.1, so.2) ∈ (φ.step (M.f s') i).support := by
+      rw [← M.comm _ hinv i, PMF.support_map]
+      exact ⟨so, hso, rfl⟩
+    exact .step i (M.f so.1, so.2) hr hmem
 
 end DrmFormal.UC

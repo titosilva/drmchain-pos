@@ -13,3 +13,5 @@ import DrmFormal.UC.PDPrHHProof
 import DrmFormal.UC.PDPrHHNegative
 import DrmFormal.UC.MultiSession
 import DrmFormal.UC.PDPrHHMulti
+import DrmFormal.UC.Safety
+import DrmFormal.UC.PDPrHHConsequences
