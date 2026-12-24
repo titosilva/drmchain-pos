@@ -83,6 +83,10 @@ variable {Asset AssetId Tag : Type} [DecidableEq Tag]
 def send (corr : Corruption) (p : Party) (x : Payload Asset AssetId) : Out Asset AssetId :=
   if corr p then ⟨.adv, x⟩ else ⟨.party p, x⟩
 
+/-- Falha com culpa de `b`: as partes honestas ficam sabendo, e a falha é pública. -/
+def failOut (corr : Corruption) (b : Party) : List (Out Asset AssetId) :=
+  [send corr .provider (.failed b), send corr .client (.failed b), ⟨.pub, .failed b⟩]
+
 /-- Transição de `F_PDPr`. -/
 def step (P : Params Asset AssetId Tag) (corr : Corruption)
     (s : St Asset AssetId) : In Asset AssetId → St Asset AssetId × List (Out Asset AssetId)
@@ -96,7 +100,7 @@ def step (P : Params Asset AssetId Tag) (corr : Corruption)
           if P.tag m = P.catalog a then
             ({ s with phase := .provisioned, content := some m }, [⟨.adv, .provisioned a⟩])
           else if corr .provider then
-            ({ s with phase := .done, blamed := some .provider }, [⟨.pub, .failed .provider⟩])
+            ({ s with phase := .done, blamed := some .provider }, failOut corr .provider)
           else (s, [])
       | _, _ => (s, [])
   | .adv .release =>
@@ -107,7 +111,7 @@ def step (P : Params Asset AssetId Tag) (corr : Corruption)
       | _, _ => (s, [])
   | .adv (.abort b) =>
       if (s.phase = .requested ∨ s.phase = .provisioned) ∧ corr b then
-        ({ s with phase := .done, blamed := some b }, [⟨.pub, .failed b⟩])
+        ({ s with phase := .done, blamed := some b }, failOut corr b)
       else (s, [])
   | .adv .proofOnly =>
       if s.phase = .provisioned ∧ corr .mediator then
@@ -203,10 +207,10 @@ theorem confidential (P : Params Asset AssetId Tag) (corr : Corruption)
   simp only at hd hm
   subst hd hm
   rcases i with ⟨p, x⟩ | x
-  · rcases p <;> rcases x <;> simp only [step] at ho <;>
+  · rcases p <;> rcases x <;> simp only [step, failOut, send] at ho <;>
       (try split at ho) <;> (try split_ifs at ho) <;> (try split at ho) <;>
       (try split_ifs at ho) <;> simp_all
-  · rcases x <;> simp only [step, send] at ho <;>
+  · rcases x <;> simp only [step, send, failOut] at ho <;>
       (try split at ho) <;> (try split_ifs at ho) <;> (try split_ifs at ho) <;> simp_all
 
 end DrmFormal.UC.PDPr

@@ -34,18 +34,20 @@ structure Functionality (FIn FOut : Type) where
   init : St
   step : St → FIn → St × List FOut
 
-/-- Simulador probabilístico. -/
-structure Simulator (EAdv FIn FLeak EOut : Type) where
+/-- Simulador probabilístico. As suas saídas têm o tipo `AOut` (visão do adversário e
+dados públicos), que é injetado nas saídas do ambiente. Assim, **o simulador não
+consegue produzir saídas de partes honestas**: essas só vêm da funcionalidade. -/
+structure Simulator (EAdv FIn FLeak AOut : Type) where
   St     : Type
   init   : St
-  onAdv  : St → EAdv → PMF (St × List EOut × List FIn)
-  onLeak : St → FLeak → PMF (St × List EOut)
+  onAdv  : St → EAdv → PMF (St × List AOut × List FIn)
+  onLeak : St → FLeak → PMF (St × List AOut)
 
 inductive EIn (Party PIn EAdv : Type)
   | party (p : Party) (x : PIn)
   | adv   (a : EAdv)
 
-variable {Party PIn EAdv FIn FOut FLeak EOut : Type}
+variable {Party PIn EAdv FIn FOut FLeak AOut EOut : Type}
 
 /-- Executa `F` sobre uma lista de entradas. -/
 def runF (F : Functionality FIn FOut) : F.St → List FIn → F.St × List FOut
@@ -56,18 +58,19 @@ def runF (F : Functionality FIn FOut) : F.St → List FIn → F.St × List FOut
       (r₂.1, r₁.2 ++ r₂.2)
 
 /-- Trata as saídas de `F`, entregando ao simulador o que é dele. -/
-noncomputable def handle (S : Simulator EAdv FIn FLeak EOut) (route : FOut → EOut ⊕ FLeak) :
+noncomputable def handle (S : Simulator EAdv FIn FLeak AOut) (injA : AOut → EOut)
+    (route : FOut → EOut ⊕ FLeak) :
     S.St → List FOut → PMF (S.St × List EOut)
   | s, [] => PMF.pure (s, [])
   | s, o :: os =>
       match route o with
-      | .inl e => (handle S route s os).map fun r => (r.1, e :: r.2)
+      | .inl e => (handle S injA route s os).map fun r => (r.1, e :: r.2)
       | .inr l => (S.onLeak s l).bind fun r =>
-          (handle S route r.1 os).map fun r' => (r'.1, r.2 ++ r'.2)
+          (handle S injA route r.1 os).map fun r' => (r'.1, r.2.map injA ++ r'.2)
 
 /-- O mundo ideal como máquina. -/
-noncomputable def idealWorld (F : Functionality FIn FOut) (S : Simulator EAdv FIn FLeak EOut)
-    (route : FOut → EOut ⊕ FLeak) (toF : Party → PIn → FIn) (corr : Party → Bool) :
+noncomputable def idealWorld (F : Functionality FIn FOut) (S : Simulator EAdv FIn FLeak AOut)
+    (injA : AOut → EOut) (route : FOut → EOut ⊕ FLeak) (toF : Party → PIn → FIn) (corr : Party → Bool) :
     Machine (EIn Party PIn EAdv) EOut where
   St   := F.St × S.St
   init := (F.init, S.init)
@@ -77,10 +80,10 @@ noncomputable def idealWorld (F : Functionality FIn FOut) (S : Simulator EAdv FI
         if corr p then PMF.pure (st, [])
         else
           let r := F.step st.1 (toF p x)
-          (handle S route st.2 r.2).map fun h => ((r.1, h.1), h.2)
+          (handle S injA route st.2 r.2).map fun h => ((r.1, h.1), h.2)
     | .adv a =>
         (S.onAdv st.2 a).bind fun r =>
           let rf := runF F st.1 r.2.2
-          (handle S route r.1 rf.2).map fun h => ((rf.1, h.1), r.2.1 ++ h.2)
+          (handle S injA route r.1 rf.2).map fun h => ((rf.1, h.1), r.2.1.map injA ++ h.2)
 
 end DrmFormal.UC

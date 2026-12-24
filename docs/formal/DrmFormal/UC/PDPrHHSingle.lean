@@ -80,7 +80,7 @@ theorem HH_sub_iff (hg : orderOf g = q) (c k : ZMod q) (t : G) :
 
 macro "pdpr_simp"  : tactic => `(tactic| simp_all [step, fmap, fF, fS, Fph, Fcontent, handle,
   route, simLeak, runF, verify, settleOut, SSt.keyOut, send, RPhase.afterCt, RPhase.afterRcpt,
-  PMF.pure_map, params])
+  PMF.pure_map, params, failOut, failOutR, AOut.inj])
 
 /-! ## Comutação -/
 
@@ -165,13 +165,13 @@ theorem comm_party (hg : orderOf g = q) (hc : AtMostOne corr) (s : RSt q G Asset
       | (pdpr_simp; done)
       | skip
   all_goals
-    simp only [step, fmap, fF, fS, Fph, Fcontent, handle, route, simLeak, params, hph, hp, hP,
+    simp only [step, fmap, fF, fS, Fph, Fcontent, handle, route, simLeak, params, AOut.inj, hph, hp, hP,
       hC, hM, ha, hm, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, reduceCtorEq,
       ↓reduceIte, Bool.false_eq_true, and_self, and_true, true_and, if_true, if_false,
       List.append_nil, List.nil_append, Prod.map, id]
   all_goals first
-    | (refine congrArg (PMF.bind _) (funext fun k => ?_); simp [HH_add g hg, hm]; done)
-    | (refine bind_shift g hg m _ _ (fun k => ?_); simp; done)
+    | (refine congrArg (PMF.bind _) (funext fun k => ?_); simp [HH_add g hg, hm, AOut.inj]; done)
+    | (refine bind_shift g hg m _ _ (fun k => ?_); simp [AOut.inj]; done)
 
 /-! ## Preservação do invariante -/
 
@@ -212,20 +212,20 @@ theorem pres (hg : orderOf g = q) (hc : AtMostOne corr) (s : RSt q G AssetId)
       (try (have hy : s.phase.afterRcpt = true := by simp [hph, RPhase.afterRcpt]
             obtain ⟨r1, r2⟩ := h5 hy)) <;>
       first
-        | (simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]; done)
+        | (simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]; done)
         | skip
     case deliver.true.false.false.ctSent.false.some =>
-      by_cases hx : HH g s.c = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : HH g s.c = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
     case deliver.false.true.false.bundleSent.false.some =>
-      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
     case deliver.false.true.false.bundleSent.true.some =>
-      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : s.sigC = s.sigP <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
     case deliver.true.false.false.bundleSent.false.some =>
-      by_cases hx : HH g s.c = catalog a * HH g s.k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : HH g s.c = catalog a * HH g s.k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
     case mKey.false.false.true.mHas.false.some =>
-      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
     case mKey.false.false.true.mHas.true.some =>
-      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut]
+      by_cases hx : HH g s.c = catalog a * HH g k <;> simp_all [Inv, RPhase.afterCt, RPhase.afterRcpt, verify, settleOut, failOutR]
 
 /-! ## Teorema principal -/
 

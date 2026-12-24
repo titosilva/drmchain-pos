@@ -63,12 +63,23 @@ inductive Post (q : ℕ) (G : Type)
   | settled (k : ZMod q) (hc : G)
   | failed  (b : Party)
 
-inductive POut (q : ℕ) | proof | content (m : ZMod q)
+/-- Saídas de partes honestas. -/
+inductive POut (q : ℕ) | proof | content (m : ZMod q) | failed (b : Party)
 
 inductive EOut (q : ℕ) (G AssetId : Type)
   | out  (p : Party) (x : POut q)
   | pub  (x : Post q G)
   | leak (x : Leak q G AssetId)
+
+/-- O que o simulador pode produzir: a visão do adversário e o ledger, **nunca**
+saídas de partes honestas. -/
+inductive AOut (q : ℕ) (G AssetId : Type)
+  | pub  (x : Post q G)
+  | leak (x : Leak q G AssetId)
+
+def AOut.inj : AOut q G AssetId → EOut q G AssetId
+  | .pub x  => .pub x
+  | .leak x => .leak x
 
 /-- Comandos do adversário dummy, no vocabulário do protocolo real. -/
 inductive AdvCmd (q : ℕ) (G AssetId : Type)
@@ -117,15 +128,21 @@ def settleOut (s : RSt q G AssetId) (a : AssetId) (k : ZMod q) : List (EOut q G 
    else if HH g s.c = catalog a * HH g k then [.out .client (.content (s.c - k))] else []) ++
   [.pub (.settled k s.sigP)]
 
+/-- Falha com culpa de `b`, publicada no ledger e lida pelas partes honestas. -/
+def failOutR (b : Party) : List (EOut q G AssetId) :=
+  (if corr .provider then [] else [.out .provider (.failed b)]) ++
+  (if corr .client then [] else [.out .client (.failed b)]) ++
+  [.pub (.failed b)]
+
 /-- Verificação feita pelo mediador honesto ao receber o pacote. -/
 def verify (s : RSt q G AssetId) : RSt q G AssetId × List (EOut q G AssetId) :=
   match s.aid with
   | none => (s, [])
   | some a =>
     if s.sigC ≠ s.sigP then
-      ({ s with phase := .failed, blamed := some .client }, [.pub (.failed .client)])
+      ({ s with phase := .failed, blamed := some .client }, failOutR corr .client)
     else if s.sigP ≠ catalog a * HH g s.k then
-      ({ s with phase := .failed, blamed := some .provider }, [.pub (.failed .provider)])
+      ({ s with phase := .failed, blamed := some .provider }, failOutR corr .provider)
     else
       ({ s with phase := .settled, pProof := true, cContent := true }, settleOut g catalog corr s a s.k)
 
@@ -224,10 +241,11 @@ def Fpdpr : Functionality (In (ZMod q) AssetId) (Out (ZMod q) AssetId) where
   step := step (params g catalog) corr
 
 /-- Roteamento: saídas de `F` para partes honestas vão ao ambiente; o resto vai a `S`. -/
-def route : Out (ZMod q) AssetId → EOut q G AssetId ⊕ Payload (ZMod q) AssetId
+def route : Out (ZMod q) AssetId → EOut q G AssetId ⊕ Out (ZMod q) AssetId
   | ⟨.party p, .proof⟩     => .inl (.out p .proof)
   | ⟨.party p, .content m⟩ => .inl (.out p (.content m))
-  | ⟨_, x⟩                 => .inr x
+  | ⟨.party p, .failed b⟩  => .inl (.out p (.failed b))
+  | o                      => .inr o
 
 def toF (p : Party) (x : PIn q AssetId) : In (ZMod q) AssetId := .party p x
 
@@ -252,10 +270,10 @@ def SSt.keyOut (s : SSt q G AssetId) : ZMod q :=
 
 /-- Reação do simulador a cada vazamento de `F`. -/
 noncomputable def simLeak (s : SSt q G AssetId) :
-    Payload (ZMod q) AssetId → PMF (SSt q G AssetId × List (EOut q G AssetId))
-  | .requested a =>
+    Out (ZMod q) AssetId → PMF (SSt q G AssetId × List (AOut q G AssetId))
+  | ⟨_, .requested a⟩ =>
       PMF.pure ({ s with phase := .reqSent, aid := some a }, [.leak (.sent .client .provider (.req a))])
-  | .provisioned a =>
+  | ⟨_, .provisioned a⟩ =>
       if corr .provider then PMF.pure (s, [])
       else if corr .client then
         (unif (ZMod q)).map fun c =>
@@ -268,16 +286,16 @@ noncomputable def simLeak (s : SSt q G AssetId) :
             ({ s with phase := .ctSent, k := k, sigP := catalog a * HH g k },
              [.leak (.sent .provider .client .ct)])
           else ({ s with provPending := true, k := k, sigP := catalog a * HH g k }, [])
-  | .content m => PMF.pure ({ s with mSeen := m }, [])
-  | .settled => PMF.pure ({ s with phase := .settled }, [.pub (.settled (s.keyOut corr) s.sigP)])
-  | .failed b => PMF.pure ({ s with phase := .failed }, [.pub (.failed b)])
+  | ⟨_, .content m⟩ => PMF.pure ({ s with mSeen := m }, [])
+  | ⟨_, .settled⟩ => PMF.pure ({ s with phase := .settled }, [.pub (.settled (s.keyOut corr) s.sigP)])
+  | ⟨.pub, .failed b⟩ => PMF.pure ({ s with phase := .failed }, [.pub (.failed b)])
   | _ => PMF.pure (s, [])
 
 /-- Reação do simulador a cada comando do adversário: atualiza a sua cópia do
 protocolo, responde ao ambiente e, quando é o caso, aciona `F`. -/
 noncomputable def simAdv (s : SSt q G AssetId) :
     AdvCmd q G AssetId →
-      PMF (SSt q G AssetId × List (EOut q G AssetId) × List (In (ZMod q) AssetId))
+      PMF (SSt q G AssetId × List (AOut q G AssetId) × List (In (ZMod q) AssetId))
   | .deliver =>
       PMF.pure <|
         match s.phase with
@@ -343,13 +361,13 @@ noncomputable def simAdv (s : SSt q G AssetId) :
         | none => (s, [], [])
 
 noncomputable def sim : Simulator (AdvCmd q G AssetId) (In (ZMod q) AssetId)
-    (Payload (ZMod q) AssetId) (EOut q G AssetId) where
+    (Out (ZMod q) AssetId) (AOut q G AssetId) where
   St     := SSt q G AssetId
   init   := {}
   onAdv  := simAdv g catalog corr
   onLeak := simLeak g catalog corr
 
 noncomputable def ideal : Machine (Input q G AssetId) (EOut q G AssetId) :=
-  idealWorld (Fpdpr g catalog corr) (sim g catalog corr) route toF corr
+  idealWorld (Fpdpr g catalog corr) (sim g catalog corr) AOut.inj route toF corr
 
 end DrmFormal.UC.PDPrHH
