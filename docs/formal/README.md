@@ -1,16 +1,46 @@
 # Análise formal do protocolo (Lean 4)
 
-Formalização em Lean 4 puro, sem Mathlib, de aspectos do protocolo PDPR (entrega de
+Formalização em Lean 4 (com Mathlib) de aspectos do protocolo PDPR (entrega de
 conteúdo cifrado com mediador), descrito em `docs/diagrams/*-pdpr-seq.drawio`,
 `docs/diagrams/ideal-model*.drawio` e `docs/prototypes/hh_pdpr.sage`, e do
 handshake e do canal seguro implementados em `network/`.
 
 ```bash
-cd docs/formal && lake build
+cd docs/formal
+lake exe cache get   # baixa o Mathlib pré-compilado (evita horas de build)
+lake build
 ```
 
-Toolchain: `leanprover/lean4:v4.37.1`. Não há `sorry`; os teoremas usam no máximo os
-axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
+Toolchain: `leanprover/lean4:v4.37.1`, Mathlib `v4.37.1`. Não há `sorry`; os teoremas usam
+no máximo os axiomas padrão (`propext`, `Classical.choice`, `Quot.sound`).
+
+## Estrutura
+
+| Módulo | Conteúdo | Usa Mathlib |
+|---|---|---|
+| `HomHash`, `Protocol`, `Channel`, `Paper` | gaps do protocolo, do artigo e da implementação (modelo em `ℤ`, que reproduz os erros do protótipo) | não |
+| `Mathlib/HomHashZMod` | protocolo corrigido em `ZMod q` sobre um grupo genérico: homomorfismo, injetividade, soundness exata, **sigilo perfeito como igualdade de `PMF`**, **simulador do mediador** | sim |
+| `UC/Basic` | esqueleto de um framework estilo SUC: máquinas reativas probabilísticas, ambiente, execução, emulação perfeita | sim |
+| `UC/FPDPr` | funcionalidade ideal `F_PDPr` e suas propriedades: justiça, correção, culpa correta, sigilo | sim |
+
+## Rumo a UC: o que já existe
+
+`UC/FPDPr.lean` define `F_PDPr` com as decisões que a análise forçou: abort identificável
+(só parte corrompida aborta e é culpada), entrega atômica de prova e conteúdo, mediador
+corrompido podendo reter ou entregar só um lado, mas sem aprender o conteúdo. Teoremas:
+
+* `fair`: com mediador honesto, `pHasProof = cHasContent` em todo estado alcançável;
+* `correct`: o cliente só recebe um ativo que confere com `HH(F)` do catálogo;
+* `blame_sound`: só partes corrompidas são culpadas (fecha o griefing do artigo);
+* `confidential`: com cliente honesto, nenhuma mensagem ao adversário contém o ativo.
+
+Em `Mathlib/HomHashZMod.lean`, `mediator_view_simulatable` é o simulador do caso "mediador
+corrompido" do protocolo real, já como igualdade de distribuições.
+
+**Próximos passos:** (1) combinador funcionalidade + simulador (roteamento da interface do
+adversário); (2) protocolo real π no modelo híbrido com `F_SC` e `F_SIG`; (3) simuladores
+por conjunto de corrompidos e a prova `Emulates π (F_PDPr ∘ S)`; (4) composição paralela
+de sessões e teorema de composição.
 
 ## Modelagem
 
