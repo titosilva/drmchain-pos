@@ -18,8 +18,12 @@ Mudanças em relação a π_HH, todas exigidas pelo reticulado:
 3. o mediador (e o ledger público) confere `okK k`;
 4. o cliente, ao receber a chave, confere `H(c) = H_a + H(k)` **e** `okK k`.
 
-`real` é o protocolo. `hyb` é o híbrido da prova: idêntico ao `real`, exceto que,
-com provedor honesto, o cliente só aceita do mediador corrompido a chave correta.
+`real` é o protocolo. `hyb` é o híbrido da prova, idêntico ao `real` exceto em dois
+pontos, que são os do mundo ideal:
+* com provedor honesto, o cliente só aceita do mediador corrompido a chave correta;
+* com provedor corrompido e cliente honesto, uma liquidação ou liberação de chave cujo
+  conteúdo `c - k` não é curto falha culpando o provedor, e uma segunda entrega devolve
+  o conteúdo já entregue.
 `hyb` e `real` diferem só no evento ruim `Bad`, que dá uma solução de SIS.
 -/
 
@@ -111,10 +115,12 @@ def keyOk (s : RSt D R AssetId) (a : AssetId) (k : D) : Prop :=
 instance (s : RSt D R AssetId) (a : AssetId) (k : D) : Decidable (keyOk S catalog s a k) := by
   unfold keyOk; infer_instance
 
-def settleOut (s : RSt D R AssetId) (a : AssetId) (k : D) : List (EOut D R AssetId) :=
+/-- Saídas da liquidação com chave `k`; `x` é o conteúdo entregue ao cliente honesto
+(no protocolo, `x = c - k`). -/
+def settleOut (s : RSt D R AssetId) (a : AssetId) (k x : D) : List (EOut D R AssetId) :=
   (if corr .provider then [] else [.out .provider .proof]) ++
   (if corr .client then []
-   else if keyOk S catalog s a k then [.out .client (.content (s.c - k))] else []) ++
+   else if keyOk S catalog s a k then [.out .client (.content x)] else []) ++
   [.pub (.settled k s.sigP)]
 
 def failOutR (b : Party) : List (EOut D R AssetId) :=
@@ -122,8 +128,28 @@ def failOutR (b : Party) : List (EOut D R AssetId) :=
   (if corr .client then [] else [.out .client (.failed b)]) ++
   [.pub (.failed b)]
 
+/-- Liquidação com a chave do bundle. Com provedor corrompido, `m` registra (como
+variável fantasma) o conteúdo `c - k` que o cliente obtém.
+
+No híbrido (`strict`), com provedor corrompido e cliente honesto, a liquidação faz o
+que o mundo ideal faz: se o cliente ainda não tem conteúdo e `c - k` não é curto,
+falha culpando o provedor; se já tem (`m`), entrega `m` de novo. Fora do evento ruim
+`pcBad` isso coincide com o protocolo. -/
+def settle (strict : Bool) (s : RSt D R AssetId) (a : AssetId) :
+    RSt D R AssetId × List (EOut D R AssetId) :=
+  if strict ∧ corr .provider ∧ corr .client = false ∧ s.cContent = false ∧
+      S.okM (s.c - s.k) = false then
+    ({ s with phase := .failed, blamed := some .provider }, failOutR corr .provider)
+  else if strict ∧ corr .provider ∧ corr .client = false ∧ s.cContent = true then
+    ({ s with phase := .settled, pProof := true, cContent := true },
+     settleOut S catalog corr s a s.k s.m)
+  else
+    ({ s with phase := .settled, pProof := true, cContent := true,
+               m := if corr .provider then s.c - s.k else s.m },
+     settleOut S catalog corr s a s.k (s.c - s.k))
+
 /-- Mediador honesto: confere os recibos, o hash **e a norma** da chave. -/
-def verify (s : RSt D R AssetId) : RSt D R AssetId × List (EOut D R AssetId) :=
+def verify (strict : Bool) (s : RSt D R AssetId) : RSt D R AssetId × List (EOut D R AssetId) :=
   match s.aid with
   | none => (s, [])
   | some a =>
@@ -131,8 +157,7 @@ def verify (s : RSt D R AssetId) : RSt D R AssetId × List (EOut D R AssetId) :=
       ({ s with phase := .failed, blamed := some .client }, failOutR corr .client)
     else if s.sigP ≠ catalog a + S.H s.k ∨ S.okK s.k = false then
       ({ s with phase := .failed, blamed := some .provider }, failOutR corr .provider)
-    else
-      ({ s with phase := .settled, pProof := true, cContent := true }, settleOut S catalog corr s a s.k)
+    else settle S catalog corr strict s a
 
 /-- Regra do cliente honesto para a chave liberada por um mediador corrompido.
 `strict` é o híbrido: com provedor honesto, só a chave correta é aceita. -/
@@ -182,7 +207,7 @@ noncomputable def rstep (strict : Bool) (s : RSt D R AssetId) :
             if corr .mediator then
               ({ s with phase := .mHas, cContent := s.cContent || corr .client },
                [.leak (.recvBundle s.k s.sigC s.sigP)])
-            else verify S catalog corr s
+            else verify S catalog corr strict s
         | _ => (s, [])
   | .adv (.cRequest a) =>
       PMF.pure <|
@@ -210,8 +235,7 @@ noncomputable def rstep (strict : Bool) (s : RSt D R AssetId) :
         | some a =>
           if corr .mediator ∧ s.phase = .mHas ∧ s.sigC = s.sigP ∧
               s.sigP = catalog a + S.H s.k ∧ S.okK s.k = true then
-            ({ s with phase := .settled, pProof := true, cContent := true },
-             settleOut S catalog corr s a s.k)
+            settle S catalog corr strict s a
           else (s, [])
         | none => (s, [])
   | .adv (.mKey k) =>
@@ -220,8 +244,13 @@ noncomputable def rstep (strict : Bool) (s : RSt D R AssetId) :
         | some a =>
           if corr .mediator ∧ s.phase = .mHas ∧ corr .client = false ∧
               acceptKey S catalog corr strict s a k then
-            ({ s with cContent := true, m := if corr .provider then s.c - k else s.m },
-             [.out .client (.content (s.c - k))])
+            if strict ∧ corr .provider ∧ s.cContent = true then
+              ({ s with cContent := true }, [.out .client (.content s.m)])
+            else if strict ∧ corr .provider ∧ S.okM (s.c - k) = false then
+              ({ s with phase := .failed, blamed := some .provider }, failOutR corr .provider)
+            else
+              ({ s with cContent := true, m := if corr .provider then s.c - k else s.m },
+               [.out .client (.content (s.c - k))])
           else (s, [])
         | none => (s, [])
 
@@ -237,38 +266,108 @@ noncomputable def hyb : Machine (Input D R AssetId) (EOut D R AssetId) where
   init := {}
   step := rstep S catalog corr true
 
-/-- **Evento ruim**: com provedor honesto, o mediador corrompido libera uma chave
-`k' ≠ k` que passa na checagem do cliente. -/
+/-- Evento ruim do provedor corrompido (cliente honesto): o conteúdo `c - k` que o
+cliente obteria não é curto, ou difere do conteúdo já entregue `m`. Nos dois casos,
+`c - k` é uma pré-imagem de `H_a` diferente da pré-imagem curta: uma colisão de `H`. -/
+def pcBad (s : RSt D R AssetId) (k : D) : Prop :=
+  corr .provider = true ∧ corr .client = false ∧
+    ((s.cContent = false ∧ S.okM (s.c - k) = false) ∨ (s.cContent = true ∧ s.c - k ≠ s.m))
+
+instance (s : RSt D R AssetId) (k : D) : Decidable (pcBad S corr s k) := by
+  unfold pcBad; infer_instance
+
+/-- **Evento ruim**: (1) com provedor honesto, o mediador corrompido libera uma chave
+`k' ≠ k` que passa na checagem do cliente; (2) com provedor corrompido, uma liquidação
+ou liberação de chave cai em `pcBad`. -/
 def Bad (s : RSt D R AssetId) : Input D R AssetId → Prop
+  | .adv .deliver => ∃ a, s.aid = some a ∧ s.phase = .bundleSent ∧ corr .mediator = false ∧
+      s.sigC = s.sigP ∧ s.sigP = catalog a + S.H s.k ∧ S.okK s.k = true ∧ pcBad S corr s s.k
+  | .adv .mSettle => ∃ a, s.aid = some a ∧ corr .mediator ∧ s.phase = .mHas ∧
+      s.sigC = s.sigP ∧ s.sigP = catalog a + S.H s.k ∧ S.okK s.k = true ∧ pcBad S corr s s.k
   | .adv (.mKey k) => ∃ a, s.aid = some a ∧ corr .mediator ∧ s.phase = .mHas ∧
-      corr .client = false ∧ corr .provider = false ∧ keyOk S catalog s a k ∧ k ≠ s.k
+      corr .client = false ∧ keyOk S catalog s a k ∧
+      ((corr .provider = false ∧ k ≠ s.k) ∨ pcBad S corr s k)
   | _ => False
+
+theorem settle_eq (s : RSt D R AssetId) (a : AssetId) (h : ¬ pcBad S corr s s.k) :
+    settle S catalog corr true s a = settle S catalog corr false s a := by
+  unfold settle
+  by_cases hP : corr .provider = true
+  · by_cases hC : corr .client = true
+    · simp [hP, hC]
+    · have hC' : corr .client = false := by simpa using hC
+      cases hc : s.cContent
+      · have hm : S.okM (s.c - s.k) = true := by
+          by_contra hm; exact h ⟨hP, hC', Or.inl ⟨hc, by simpa using hm⟩⟩
+        simp [hP, hC', hc, hm]
+      · have e : s.c - s.k = s.m := by
+          by_contra e; exact h ⟨hP, hC', Or.inr ⟨hc, e⟩⟩
+        simp [hP, hC', hc, e]
+  · simp [hP]
 
 /-- `real` e `hyb` diferem só no evento ruim. -/
 theorem step_eq_of_not_bad (s : RSt D R AssetId) (i : Input D R AssetId)
     (h : ¬ Bad S catalog corr s i) : rstep S catalog corr true s i = rstep S catalog corr false s i := by
   rcases i with ⟨p, x⟩ | a
   · rcases p <;> rcases x <;> rfl
-  · rcases a with _ | _ | _ | _ | _ | _ | k <;> try rfl
-    simp only [rstep]
-    congr 1
-    rcases ha : s.aid with _ | a
-    · rfl
-    · simp only
+  · rcases a with _ | _ | _ | _ | _ | _ | k
+    all_goals simp only [rstep]
+    all_goals try rfl
+    · -- deliver
       congr 1
-      simp only [acceptKey]
-      by_cases hb : corr .mediator ∧ s.phase = .mHas ∧ corr .client = false ∧ keyOk S catalog s a k
-      · obtain ⟨h1, h2, h3, h4⟩ := hb
-        by_cases hP : corr .provider = true
-        · simp [hP]
-        · have : k = s.k := by
-            by_contra hk
-            exact h ⟨a, ha, h1, h2, h3, by simpa using hP, h4, hk⟩
-          simp [this]
-      · apply propext
-        constructor
-        · intro hh; exact absurd ⟨hh.1, hh.2.1, hh.2.2.1, hh.2.2.2.1⟩ hb
-        · intro hh; exact absurd ⟨hh.1, hh.2.1, hh.2.2.1, hh.2.2.2.1⟩ hb
+      rcases hph : s.phase <;> try rfl
+      simp only
+      by_cases hM : corr .mediator = true
+      · simp [hM]
+      · simp only [hM, Bool.false_eq_true, ite_false, verify]
+        rcases ha : s.aid with _ | a
+        · rfl
+        · simp only
+          by_cases h1 : s.sigC ≠ s.sigP
+          · simp [h1]
+          · by_cases h2 : s.sigP ≠ catalog a + S.H s.k ∨ S.okK s.k = false
+            · simp [h1, h2]
+            · simp only [h1, h2, if_false]
+              apply settle_eq
+              intro hb; apply h
+              simp only [not_not, not_or, Bool.not_eq_false] at h1 h2
+              exact ⟨a, ha, hph, by simpa using hM, h1, h2.1, h2.2, hb⟩
+    · -- mSettle
+      congr 1
+      rcases ha : s.aid with _ | a
+      · rfl
+      · simp only
+        split_ifs with hc
+        · apply settle_eq
+          intro hb; exact h ⟨a, ha, hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, hc.2.2.2.2, hb⟩
+        · rfl
+    · -- mKey
+      congr 1
+      rcases ha : s.aid with _ | a
+      · rfl
+      · simp only
+        by_cases hb : corr .mediator ∧ s.phase = .mHas ∧ corr .client = false ∧ keyOk S catalog s a k
+        · obtain ⟨h1, h2, h3, h4⟩ := hb
+          by_cases hP : corr .provider = true
+          · have hpc : ¬ pcBad S corr s k := fun hp => h ⟨a, ha, h1, h2, h3, h4, Or.inr hp⟩
+            cases hc : s.cContent
+            · have hm : S.okM (s.c - k) = true := by
+                by_contra hm; exact hpc ⟨hP, h3, Or.inl ⟨hc, by simpa using hm⟩⟩
+              simp [acceptKey, h1, h2, h3, h4, hP, hc, hm]
+            · have e : s.c - k = s.m := by
+                by_contra e; exact hpc ⟨hP, h3, Or.inr ⟨hc, e⟩⟩
+              simp [acceptKey, h1, h2, h3, h4, hP, hc, e]
+          · have : k = s.k := by
+              by_contra hk
+              exact h ⟨a, ha, h1, h2, h3, h4, Or.inl ⟨by simpa using hP, hk⟩⟩
+            simp [acceptKey, this, hP, h1, h2, h3, h4]
+        · have e1 : ¬ (corr .mediator = true ∧ s.phase = .mHas ∧ corr .client = false ∧
+              acceptKey S catalog corr true s a k) :=
+            fun hh => hb ⟨hh.1, hh.2.1, hh.2.2.1, hh.2.2.2.1⟩
+          have e2 : ¬ (corr .mediator = true ∧ s.phase = .mHas ∧ corr .client = false ∧
+              acceptKey S catalog corr false s a k) :=
+            fun hh => hb ⟨hh.1, hh.2.1, hh.2.2.1, hh.2.2.2.1⟩
+          simp only [if_neg e1, if_neg e2]
 
 /-! ## Mundo ideal -/
 

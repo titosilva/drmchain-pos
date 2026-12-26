@@ -8,7 +8,7 @@ import DrmFormal.PQ.PDPrLProof
 
 * `lattice_good`: as hipóteses do esquema valem com `δ = L·M·2/(2B+1)`.
 * `lattice_bad_SIS`: o evento ruim, num estado alcançável, entrega uma solução SIS
-  de norma `2B` para `A`.
+  de norma `2M + 2B` para `A` (catálogo gerado honestamente).
 * `lattice_close_ideal`: o teorema principal especializado.
 
 Com `B ≥ L·M·2^λ`, `δ ≤ 2^{1-λ}` por passo; `Pr[Bad]` é limitado pela vantagem de
@@ -90,27 +90,41 @@ theorem lattice_good (A : Matrix (Fin n) (Fin L) (ZMod q)) (B M : ℕ) :
     gcongr
     exact_mod_cast sum_natAbs_le M m hm
 
-/-- **Evento ruim ⇒ SIS.** -/
+/-- **Evento ruim ⇒ SIS.** Com catálogo gerado honestamente (cada `H_a` tem uma
+pré-imagem de norma `≤ M`), o evento ruim, num estado alcançável, entrega uma solução
+SIS de norma `2M + 2B` para `A`. -/
 theorem lattice_bad_SIS (A : Matrix (Fin n) (Fin L) (ZMod q)) (B M : ℕ)
     {AssetId : Type} [DecidableEq AssetId] (catalog : AssetId → (Fin n → ZMod q))
+    (hcat : ∀ a, ∃ m, Short M m ∧ H A m = catalog a)
     (corr : Corruption) (s : RSt (Vec L) (Fin n → ZMod q) AssetId)
     (hs : PDPrL.Inv (latticeScheme A B M) catalog corr s) (i : PDPrL.Input (Vec L) (Fin n → ZMod q) AssetId)
     (hb : PDPrL.Bad (latticeScheme A B M) catalog corr s i) :
-    ∃ v, SISsol A (2 * B) v := by
-  obtain ⟨k, k', hne, hk, hk', h0⟩ := bad_kernel _ catalog corr s hs i hb
-  simp only [latticeScheme, decide_eq_true_eq] at hk hk'
-  refine ⟨k - k', binding_to_SIS A B 0 k k' hk hk' (Ne.symm hne) ?_⟩
-  have : H A k = H A k' := by
-    have h0' : H A (k - k') = 0 := h0
-    rw [H_sub, sub_eq_zero] at h0'; exact h0'
-  simp [H_add, H_zero, this]
+    ∃ v, SISsol A (2 * M + 2 * B) v := by
+  have hcat' : ∀ a, ∃ m, (latticeScheme A B M).okM m = true ∧ (latticeScheme A B M).H m = catalog a := by
+    intro a; obtain ⟨m, h1, h2⟩ := hcat a
+    exact ⟨m, by simpa [latticeScheme] using h1, h2⟩
+  obtain ⟨v, hv, h0, hsh⟩ := bad_kernel _ catalog corr hcat' s hs i hb
+  refine ⟨v, hv, ?_, h0⟩
+  rcases hsh with ⟨k, k', rfl, hk, hk'⟩ | ⟨c, k, m, rfl, hc, hk, hm⟩
+  · simp only [latticeScheme, decide_eq_true_eq] at hk hk'
+    intro i
+    have := abs_sub (k i) (k' i)
+    have h1 := hk i; have h2 := hk' i
+    simp only [Pi.sub_apply]; push_cast; linarith
+  · simp only [latticeScheme, decide_eq_true_eq] at hc hk hm
+    intro i
+    have e1 := abs_sub (c i - k i) (m i)
+    have e2 := abs_sub (c i) (k i)
+    have h1 := hc i; have h2 := hk i; have h3 := hm i
+    push_cast at h1
+    simp only [Pi.sub_apply]; push_cast; linarith
 
-/-- **Teorema principal no reticulado.** Para provedor honesto:
+/-- **Teorema principal no reticulado**, para todo padrão de corrupção:
 `dist₁ (real) (ideal) ≤ 2·Pr[Bad] + n·L·M·2/(2B+1)`, e todo evento ruim é uma
 solução SIS (`lattice_bad_SIS`). -/
 theorem lattice_close_ideal (A : Matrix (Fin n) (Fin L) (ZMod q)) (B M : ℕ)
     {AssetId : Type} [DecidableEq AssetId] (catalog : AssetId → (Fin n → ZMod q))
-    (corr : Corruption) (hP : corr .provider = false)
+    (corr : Corruption)
     (Z : Env (PDPrL.Input (Vec L) (Fin n → ZMod q) AssetId) (EOut (Vec L) (Fin n → ZMod q) AssetId))
     (t : ℕ) :
     dist₁ (output (real (latticeScheme A B M) catalog corr) Z t)
@@ -118,6 +132,6 @@ theorem lattice_close_ideal (A : Matrix (Fin n) (Fin L) (ZMod q)) (B M : ℕ)
       2 * pBad (real (latticeScheme A B M) catalog corr) (Bad (latticeScheme A B M) catalog corr)
           Z t {} Z.init +
         t * ((L * M : ℕ) * (2 * ((2 * B + 1 : ℕ) : ENNReal)⁻¹)) :=
-  real_close_ideal _ catalog corr (lattice_good A B M) hP Z t
+  real_close_ideal _ catalog corr (lattice_good A B M) Z t
 
 end DrmFormal.PQ

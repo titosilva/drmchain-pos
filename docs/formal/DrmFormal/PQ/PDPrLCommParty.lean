@@ -27,7 +27,7 @@ theorem comm_provision {δ : ENNReal} (hS : S.Good δ) (hP : corr .provider = fa
     (s : RSt D R AssetId) (hs : Inv S catalog corr s) (m : D) :
     dist₁ ((rstep S catalog corr true s (.party .provider (.provision m))).map (Prod.map (fmap corr) id))
       ((ideal S catalog corr).step (fmap corr s) (.party .provider (.provision m))) ≤ δ := by
-  obtain ⟨h1, h2, h4, h5, h6, h7, h8, h9, h10, h11⟩ := hs
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hs
   simp only [rstep, ideal, idealWorld, Fpdpr, sim, toF, hP, Bool.false_eq_true, ite_false]
   rcases ha : s.aid with _ | a
   · refine dist_le_of_eq ?_
@@ -49,42 +49,52 @@ theorem comm_provision {δ : ENNReal} (hS : S.Good δ) (hP : corr .provider = fa
         false_and, and_false, if_false, false_or, or_false, true_and]
       all_goals first
         | (refine dist_le_of_eq (congrArg (PMF.bind _) (funext fun k => ?_))
-           simp [Prod.map, fmap, fF, fS, Fph, Fcontent, hC, hm2, map_add, AOut.inj]; done)
+           simp [Prod.map, fmap, fF, fS, Fph, Fcontent, hC, hP, hm2, map_add, AOut.inj]; done)
         | (refine bind_shift_approx S hS m hm1 _ _ (fun k => ?_)
-           simp [Prod.map, fmap, fF, fS, Fph, Fcontent, hC, AOut.inj])
+           simp [Prod.map, fmap, fF, fS, Fph, Fcontent, hC, hP, AOut.inj])
     · refine dist_le_of_eq ?_
       have hm' : ¬ (S.okM m = true ∧ S.H m = catalog a) := hm
       rcases hph : s.phase <;> cases hp : s.provPending <;>
         simp [fmap, fF, Fph, Fcontent, PDPr.step, params, handle, PMF.pure_map, hph, hp, ha, hm', runF, hP]
 
 set_option maxHeartbeats 4000000 in
-theorem comm_party_eq (hP : corr .provider = false)
+theorem comm_provision_corrupt (hP : corr .provider = true)
+    (s : RSt D R AssetId) (hs : Inv S catalog corr s) (m : D) :
+    (rstep S catalog corr true s (.party .provider (.provision m))).map (Prod.map (fmap corr) id)
+      = (ideal S catalog corr).step (fmap corr s) (.party .provider (.provision m)) := by
+  simp only [rstep, ideal, idealWorld, Fpdpr, sim, toF, hP, PMF.pure_map, PMF.pure_bind]
+  rcases ha : s.aid with _ | a <;> simp [hP, ha, simOk, handle, runF, List.filter, PMF.pure_map]
+
+set_option maxHeartbeats 4000000 in
+theorem comm_party_eq
     (s : RSt D R AssetId) (hs : Inv S catalog corr s) (p : Party) (x : PIn D AssetId)
     (hx : ¬ (p = .provider ∧ ∃ m, x = .provision m)) :
     (rstep S catalog corr true s (.party p x)).map (Prod.map (fmap corr) id)
       = (ideal S catalog corr).step (fmap corr s) (.party p x) := by
-  obtain ⟨h1, h2, h4, h5, h6, h7, h8, h9, h10, h11⟩ := hs
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hs
   rcases p <;> rcases x with a | m
   all_goals try (exact absurd ⟨rfl, _, rfl⟩ hx)
   all_goals
     simp only [rstep, ideal, idealWorld, Fpdpr, sim, toF, PMF.pure_map, PMF.pure_bind]
   all_goals
-    cases hC : corr .client <;> cases hM : corr .mediator <;>
+    cases hP : corr .provider <;> cases hC : corr .client <;> cases hM : corr .mediator <;>
       simp only [hP, hC, hM, Bool.true_eq_false, false_implies, true_implies, and_false,
-        and_true, false_and, true_and, imp_false, not_true_eq_false] at h5 h6 h8 h10
+        and_true, false_and, true_and, imp_false, not_true_eq_false] at h3 h4 h5 h6 h7 h8 h9 h10 h12 h13
   all_goals
     rcases hph : s.phase <;> cases hp : s.provPending <;> rcases ha : s.aid with _ | a' <;>
     first
       | (pq_simp; done)
       | (cases hcc : s.cContent <;> pq_simp; done)
 
-theorem comm_party {δ : ENNReal} (hS : S.Good δ) (hP : corr .provider = false)
+theorem comm_party {δ : ENNReal} (hS : S.Good δ)
     (s : RSt D R AssetId) (hs : Inv S catalog corr s) (p : Party) (x : PIn D AssetId) :
     dist₁ ((rstep S catalog corr true s (.party p x)).map (Prod.map (fmap corr) id))
       ((ideal S catalog corr).step (fmap corr s) (.party p x)) ≤ δ := by
   by_cases hx : p = .provider ∧ ∃ m, x = .provision m
   · obtain ⟨rfl, m, rfl⟩ := hx
-    exact comm_provision S catalog corr hS hP s hs m
-  · exact dist_le_of_eq (comm_party_eq S catalog corr hP s hs p x hx)
+    cases hP : corr .provider
+    · exact comm_provision S catalog corr hS hP s hs m
+    · exact dist_le_of_eq (comm_provision_corrupt S catalog corr hP s hs m)
+  · exact dist_le_of_eq (comm_party_eq S catalog corr s hs p x hx)
 
 end DrmFormal.PQ.PDPrL

@@ -1,9 +1,9 @@
 import DrmFormal.PQ.PDPrL
 
 /-!
-# Mapa de estados e invariante do PDPr pós-quântico (provedor honesto)
+# Mapa de estados e invariante do PDPr pós-quântico
 
-O mapa é o de π_HH restrito ao provedor honesto. O invariante acrescenta as
+O mapa é o de π_HH, para todo padrão de corrupção. O invariante acrescenta as
 checagens de norma: o conteúdo é curto (`okM`) e a chave sorteada passa em `okK`.
 -/
 
@@ -35,53 +35,75 @@ def RPhase.afterRcpt : RPhase → Bool
   | _ => false
 
 def Fph (s : RSt D R AssetId) : Phase :=
-  match s.phase with
-  | .idle => .idle
-  | .reqSent => if s.provPending then .provisioned else .requested
-  | .reqRecv | .refused => .requested
-  | .settled | .failed => .done
-  | _ => .provisioned
+  if corr .provider then
+    match s.phase with
+    | .idle => .idle
+    | .settled | .failed => .done
+    | .mHas => if s.cContent ∧ corr .client = false then .provisioned else .requested
+    | _ => .requested
+  else
+    match s.phase with
+    | .idle => .idle
+    | .reqSent => if s.provPending then .provisioned else .requested
+    | .reqRecv | .refused => .requested
+    | .settled | .failed => .done
+    | _ => .provisioned
 
 def Fcontent (s : RSt D R AssetId) : Option D :=
-  match s.phase with
-  | .idle | .reqRecv | .refused => none
-  | .reqSent => if s.provPending then some s.m else none
-  | _ => some s.m
+  if corr .provider then
+    if corr .client then none
+    else
+      match s.phase with
+      | .settled => some s.m
+      | .mHas => if s.cContent then some s.m else none
+      | _ => none
+  else
+    match s.phase with
+    | .idle | .reqRecv | .refused => none
+    | .reqSent => if s.provPending then some s.m else none
+    | _ => some s.m
 
 def fF (s : RSt D R AssetId) : St D AssetId where
-  phase       := Fph s
+  phase       := Fph corr s
   aid         := s.aid
-  content     := Fcontent s
-  pHasProof   := s.pProof
-  cHasContent := s.cContent
+  content     := Fcontent corr s
+  pHasProof   := if corr .provider ∧ corr .client then false else s.pProof
+  cHasContent := if corr .provider ∧ corr .client then false else s.cContent
   blamed      := s.blamed
 
 def fS (s : RSt D R AssetId) : SSt D R AssetId where
   phase := s.phase
   aid   := s.aid
-  k     := if corr .client then 0 else s.k
-  c     := if corr .client then s.c else 0
+  k     := if corr .client ∧ corr .provider = false then 0 else s.k
+  c     := if corr .client ∨ corr .provider then s.c else 0
   sigP  := s.sigP
   sigC  := s.sigC
-  mSeen := if corr .client ∧ (s.phase = .settled ∨ (corr .mediator ∧ s.phase = .mHas)) then s.m else 0
+  mSeen := if corr .client ∧ corr .provider = false ∧
+      (s.phase = .settled ∨ (corr .mediator ∧ s.phase = .mHas)) then s.m else 0
   provPending := s.provPending
 
-def fmap (s : RSt D R AssetId) : St D AssetId × SSt D R AssetId := (fF s, fS corr s)
+def fmap (s : RSt D R AssetId) : St D AssetId × SSt D R AssetId := (fF corr s, fS corr s)
 
-/-- Invariante, com provedor honesto. -/
+/-- Invariante, para todo padrão de corrupção. -/
 def Inv (s : RSt D R AssetId) : Prop :=
   (s.phase = .idle → s.provPending = false) ∧
   (s.phase ≠ .idle → s.aid ≠ none) ∧
-  (s.provPending = true ∨ s.phase.afterCt = true →
+  (corr .provider = true → s.provPending = false) ∧
+  (corr .provider = false → s.provPending = true ∨ s.phase.afterCt = true →
       ∃ a, s.aid = some a ∧ S.okM s.m = true ∧ S.H s.m = catalog a ∧ S.okK s.k = true ∧
         s.c = s.m + s.k ∧ s.sigP = S.H s.c) ∧
-  (corr .client = false → s.phase.afterRcpt = true → s.sigC = S.H s.c ∧ s.sigP = S.H s.c) ∧
+  (corr .client = false → s.phase.afterRcpt = true →
+      s.sigC = S.H s.c ∧ s.sigP = S.H s.c ∧ S.okC s.c = true) ∧
   (s.phase = .ctRecv → corr .client = true) ∧
-  (s.phase ≠ .rcptRecv) ∧
+  (s.phase = .rcptRecv → corr .provider = true) ∧
   (s.phase = .mHas → corr .mediator = true) ∧
-  (s.phase ≠ .refused) ∧
-  (s.phase = .failed → corr .client = true) ∧
-  (s.phase = .reqRecv → s.provPending = false)
+  (s.phase = .refused → corr .provider = true) ∧
+  (s.phase = .failed → corr .provider = true ∨ corr .client = true) ∧
+  (s.phase = .reqRecv → s.provPending = false) ∧
+  (corr .provider = true → corr .client = false → s.phase = .mHas → s.cContent = true →
+      ∃ a, s.aid = some a ∧ S.okM s.m = true ∧ S.H s.m = catalog a) ∧
+  (corr .provider = true → corr .client = false → s.cContent = true →
+      s.phase = .mHas ∨ s.phase = .settled)
 
 theorem ct_facts {s : RSt D R AssetId} {a : AssetId} (hm : S.H s.m = catalog a)
     (hc : s.c = s.m + s.k) (hsig : s.sigP = S.H s.c) :
@@ -101,6 +123,6 @@ theorem bind_shift_approx {δ : ENNReal} (hS : S.Good δ) (m : D) (hm : S.okM m 
 macro "pq_simp" : tactic => `(tactic| simp_all [rstep, fmap, fF, fS, Fph, Fcontent, handle,
   route, simLeak, runF, verify, settleOut, keyOk, acceptKey, SSt.keyOut, send, RPhase.afterCt,
   RPhase.afterRcpt, PMF.pure_map, params, failOut, failOutR, AOut.inj, simOk, List.filter,
-  settleIns, map_add, PDPr.step])
+  settleIns, map_add, PDPr.step, settle])
 
 end DrmFormal.PQ.PDPrL
