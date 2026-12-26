@@ -31,3 +31,4 @@ import DrmFormal.PQ.PDPrLPres
 import DrmFormal.PQ.PDPrLProof
 import DrmFormal.PQ.PDPrLLattice
 import DrmFormal.Consensus.PoDlE
+import DrmFormal.Consensus.PoDlELock
