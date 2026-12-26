@@ -143,6 +143,21 @@ Contraexemplos verificados por `decide`, **sem nenhum nó bizantino**:
 | `gap_capture` | `N` maiores compromissos: adversário com 4/13 dos tokens ocupa o comitê inteiro |
 | `gap_fork_choice` | fork pela soma de tokens dos votantes pode descartar um bloco aceito |
 
+### PoDlE com travamento (`Consensus/PoDlELock.lean`)
+
+Cada altura passa por rodadas (as épocas) com pré-voto e pré-commit, como no
+Tendermint. Quem pré-commita `b` fica travado em `b`; só pré-vota outro bloco se houver
+uma *polka* (2/3 de pré-votos) para ele numa rodada igual ou posterior à da trava. As
+regras são restrições sobre os votos assinados (`Rules`).
+
+* **`lock_safe`**: com < 1/3 bizantino, dois observadores nunca finalizam blocos
+  diferentes na mesma altura, para qualquer atraso e qualquer número de rodadas.
+* **`live`**: numa rodada boa (forjador honesto que propõe o bloco da polka mais recente
+  que viu, e mensagens honestas entregues nos prazos), todo honesto finaliza o bloco
+  proposto.
+* **`chain_consistent`**: com comitês fixados pelo prefixo finalizado, cadeias finalizadas
+  são comparáveis.
+
 Correções sugeridas: quórum sobre o peso do comitê; comitê fixado por dados já
 finalizados (compromissos publicados numa época anterior); um voto por altura, com
 travamento estilo Tendermint para a *liveness*; sorteio ponderado (estilo Algorand)
@@ -207,5 +222,6 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
 4. PQ: custo (tempo) da redução ao SIS, parâmetros concretos e implementação.
 5. Ledger: relógio e prazos (timeouts), descarte de transações, e a prova de que
    TPoW/PoDlE realizam o ledger (propriedades do *backbone*).
-6. PoDlE: *liveness* com travamento, sorteio ponderado e limites de concentração para
-   derivar "< 1/3 por comitê" de uma hipótese global.
+6. PoDlE: probabilidade de rodadas boas (sorteio do forjador, estabilização da rede),
+   sorteio ponderado e limites de concentração para derivar "< 1/3 por comitê" de uma
+   hipótese global.

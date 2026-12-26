@@ -52,7 +52,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 7}
+\date{Version 8}
 
 \emergencystretch=3em
 \begin{document}
@@ -116,7 +116,8 @@ argument it can check rather than trust, we:
   \item prove accountable safety of the PoDlE voting step, and consistency of finalized
         chains under explicit conditions, and show by five counterexamples without
         Byzantine nodes that the paper's rules do not meet them
-        (Section~\ref{sec:podle});
+        (Section~\ref{sec:podle}); then add Tendermint-style locking and prove safety
+        for any delay and liveness in good rounds (Section~\ref{sec:podle-lock});
   \item give a post-quantum variant with a lattice hash, and prove approximate
         emulation, with error
         $2\Pr[\mathrm{Bad}]+n\delta$, where $\delta$ comes from noise flooding and
@@ -794,7 +795,7 @@ checked by \lean{decide}, and \emph{none of them has a Byzantine node}.
     accepts block~$0$. One that received a single vote treats the block as ignored, and
     the next epoch, at the same height, accepts block~$1$. Every node voted once per
     epoch. Safety needs one vote per \emph{height}. Liveness then needs a lock/unlock
-    rule, as in Tendermint or HotStuff, which we do not model.
+    rule, as in Tendermint or HotStuff (Section~\ref{sec:podle-lock}).
   \item[Top-$N$ committee (\lean{gap\_capture}).] Nine honest nodes commit one token each.
     The adversary splits four tokens into two identities. It holds $4/13<1/3$ of the
     committed tokens, yet the committee of the two largest commitments is entirely its
@@ -808,7 +809,56 @@ checked by \lean{decide}, and \emph{none of them has a Byzantine node}.
 The paper also punishes only non-revealing and non-proposing nodes. The accountable
 safety theorem produces evidence against equivocators, which should be slashed.
 
-\paragraph{What is not modelled.} Liveness, the random beacon and the forger lottery,
+\subsection{Locking: safety and liveness together}\label{sec:podle-lock}
+
+``One vote per height'' gives safety but kills liveness: after an ignored block, no
+honest node may vote for another block at that height. File
+\lean{Consensus/PoDlELock.lean} replaces it by a Tendermint-style rule~\cite{tendermint}.
+Each height runs in rounds (the paper's epochs). In round $r$:
+\begin{enumerate}[nosep]
+  \item the forger proposes a block $b$, with the round $\mathit{vr}<r$ of an earlier
+        \emph{polka} for $b$ ($2/3$ of the committee's weight pre-voted $b$), if any;
+  \item an honest node pre-votes $b$ if its lock allows it (\lean{Allowed});
+  \item a node that sees a polka for $b$ in round $r$ pre-commits $b$, and is then
+        \emph{locked} on $b$;
+  \item $b$ is finalized with $2/3$ of pre-commits in one round.
+\end{enumerate}
+A node's lock is its latest pre-commit $(b_\ell,r_\ell)$. It may pre-vote $b'\neq b_\ell$
+only if there is a polka for $b'$ in some round $r'$ with $r_\ell\le r'<r$. All rules
+are stated as constraints on the set of signed votes (\lean{Rules}), so the lock needs
+no local state: it is read off the node's own pre-commits.
+
+\begin{theorem}[\lean{lock\_safe}]
+If Byzantine nodes hold less than $1/3$ of the committee's weight and honest nodes
+follow the rules, two observers, with any subsets of the signed votes, never finalize
+different blocks at the same height. This holds for any network delay and any number of
+rounds.
+\end{theorem}
+The proof follows Tendermint's. A finalized block $b$ in round $r$ had a polka in $r$, and
+polkas are unique per round (\lean{polka\_unique}, \lean{commit\_polka}). By strong
+induction on $t\ge r$, every polka in round $t$ is for $b$ (\lean{locked}). A polka for
+$c\neq b$ in $t>r$ contains an honest node that pre-committed $b$ in $r$. Since that
+node pre-voted $c$, there was a polka for $c$ in some round of $[r,t)$
+(\lean{relock}), which contradicts the induction hypothesis.
+
+\begin{theorem}[\lean{live}]
+Consider a round $r$ in which the forger is honest and proposes $b$ with a valid
+$\mathit{vr}$, every honest lock from earlier rounds is on $b$ or in a round
+$\le\mathit{vr}$, and honest pre-votes and pre-commits reach every honest node within
+the round's deadlines. Then every honest node finalizes $b$ in round~$r$.
+\end{theorem}
+The lock condition is what the forger's rule ``propose the block of the latest polka you
+have seen'' gives once the network is stable: the polka behind each honest lock was
+formed from pre-votes that reached the forger. With the bound on Byzantine weight,
+honest nodes alone form a polka and a commit. Finally, \lean{chain\_consistent} lifts
+safety to chains, for committees fixed by the finalized prefix.
+
+What the liveness theorem leaves open is how often a round is good: it needs an honest
+forger, chosen by the lottery with probability proportional to honest weight, and a
+stable network. A probabilistic statement (a good round within $k$ rounds with
+probability $1-(1/3)^k$ after stabilization, say) is future work.
+
+\paragraph{What is not modelled.} The probability of good rounds, the random beacon and the forger lottery,
 rewards, and the realization of the ledger of Section~\ref{sec:ledger} by PoDlE.
 
 %======================================================================
@@ -1020,6 +1070,7 @@ Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_c
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
 Ledger context & \lean{LCmd}, \lean{ledgerCtx}, \lean{Machine.ledger}, \lean{emulates\_ledger}, \lean{ledger\_entries}, \lean{ledger\_safe}, \lean{delivered}, \lean{Synced} (\lean{UC/Ledger})\\
+PoDlE with locking & \lean{TVote}, \lean{Polka}, \lean{Commit}, \lean{Allowed}, \lean{Rules}, \lean{polka\_unique}, \lean{relock}, \lean{locked}, \lean{lock\_safe}, \lean{live}, \lean{chain\_consistent} (\lean{Consensus/PoDlELock})\\
 PoDlE voting & \lean{Committee}, \lean{Vote}, \lean{Decides}, \lean{equivocators}, \lean{accountable}, \lean{safe}, \lean{Final}, \lean{consistent}, \lean{accountable\_chain}, \lean{gap\_received\_quorum}, \lean{gap\_local\_committee}, \lean{gap\_revote}, \lean{gap\_capture}, \lean{gap\_fork\_choice} (\lean{Consensus/PoDlE})\\
 $\pihh$ over the ledger & \lean{real\_ledger\_emulates}, \lean{real\_ledger\_correct}, \lean{real\_ledger\_blame\_sound}, \lean{real\_step\_atomic}, \lean{ledger\_atomic}, \lean{ledger\_fair\_prefix}, \lean{ledger\_fair\_after\_sync} (\lean{UC/PDPrHHLedger})\\
 Statistical distance, approximate emulation, identical until bad & \lean{dist₁}, \lean{AEmulates}, \lean{ApproxStateMap}, \lean{aemulates\_of\_approxStateMap}, \lean{until\_bad} (\lean{UC/Distance})\\
@@ -1092,6 +1143,8 @@ Here \lean{ideal g catalog corr} is \lean{idealWorld (Fpdpr g catalog corr)
 quantified over in \lean{no\_simulator\_without\_key\_check}.
 
 \begin{thebibliography}{9}
+\bibitem{tendermint} E.~Buchman, J.~Kwon, Z.~Milosevic. \emph{The latest gossip on BFT
+  consensus}. arXiv:1807.04938, 2018.
 \bibitem{gledger} C.~Badertscher, U.~Maurer, D.~Tschudi, V.~Zikas. \emph{Bitcoin as a
   Transaction Ledger: A Composable Treatment}. CRYPTO 2017.
 \bibitem{backbone} J.~Garay, A.~Kiayias, N.~Leonardos. \emph{The Bitcoin Backbone
