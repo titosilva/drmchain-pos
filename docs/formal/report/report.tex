@@ -52,7 +52,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 6}
+\date{Version 7}
 
 \emergencystretch=3em
 \begin{document}
@@ -113,6 +113,10 @@ argument it can check rather than trust, we:
         Correctness and blame soundness survive unchanged; fairness becomes eventual,
         and rests on the settlement being a single ledger entry
         (Section~\ref{sec:ledger});
+  \item prove accountable safety of the PoDlE voting step, and consistency of finalized
+        chains under explicit conditions, and show by five counterexamples without
+        Byzantine nodes that the paper's rules do not meet them
+        (Section~\ref{sec:podle});
   \item give a post-quantum variant with a lattice hash, and prove approximate
         emulation, with error
         $2\Pr[\mathrm{Bad}]+n\delta$, where $\delta$ comes from noise flooding and
@@ -734,6 +738,80 @@ proof, along the lines of the Bitcoin backbone analysis~\cite{backbone} and of O
 Genesis~\cite{genesis}.
 
 %======================================================================
+\section{Safety of PoDlE voting}\label{sec:podle}
+%======================================================================
+
+The paper's proof-of-stake consensus, PoDlE, forges one block per epoch. Nodes commit
+download tokens and reveal random values; the $N$ largest commitments form a committee;
+the committee votes, and a block is accepted with a $2/3$ supermajority. File
+\lean{Consensus/PoDlE.lean} studies only the voting step. It does not use the UC
+framework: the statements are about sets of signed votes.
+
+\paragraph{Model.} A committee $C$ has members and committed tokens $w$, with total
+weight $W(C)$. A vote is a signed triple (voter, height, choice), where a choice is
+\emph{yes}~$b$ or \emph{no}~$b$. An observer that has seen the votes $S$ decides $x$ at
+height $h$ when the members that voted $x$ at $h$ have at least $2/3$ of the
+\emph{committee's total weight}:
+$2\,W(C)\le 3\,w(\mathrm{voters}_S(h,x))$. The equivocators at $h$ are the nodes that
+signed two different votes at $h$. The pair of votes is the evidence.
+
+\begin{theorem}[Accountable safety, \lean{accountable}, \lean{safe}]
+If $x\neq y$ are both decided at height $h$, the equivocators at $h$ hold at least
+$W(C)/3$. Hence, if Byzantine nodes hold less than $W(C)/3$ and honest nodes sign at
+most one vote per height, two observers, with any subsets of the signed votes, never
+decide different outcomes at the same height.
+\end{theorem}
+The proof is inclusion--exclusion: $w(A)+w(A')\le W+w(A\cap A')$, and $A\cap A'$
+consists of equivocators.
+
+Finalized chains are lists of blocks, each accepted by the committee $\mathit{comm}(p)$
+assigned to its prefix $p$.
+
+\begin{theorem}[Consistency, \lean{consistent}, \lean{accountable\_chain}]
+Assume the committee of each height is a function of the finalized prefix, honest nodes
+vote at most once per height, and every committee has less than $1/3$ Byzantine weight.
+Then the finalized chains of any two observers are comparable: one is a prefix of the
+other. This holds for any network delay. Without the honesty assumptions: if two
+finalized chains are not comparable, then for some common prefix $p$, at least $1/3$ of
+the weight of $\mathit{comm}(p)$ signed conflicting votes at height $|p|$.
+\end{theorem}
+
+\paragraph{Where the paper's rules fall short.} Each assumption of the theorem
+corresponds to a rule of the paper that does not meet it. The counterexamples below are
+checked by \lean{decide}, and \emph{none of them has a Byzantine node}.
+\begin{description}
+  \item[Quorum over received votes (\lean{gap\_received\_quorum}).] The paper says
+    ``$2/3$ of the votes''. If this is read as $2/3$ of the votes received, then a
+    partition $\{0,1\}\mid\{2\}$ of a three-member committee accepts two different
+    blocks. The quorum must be $2/3$ of the committee's committed tokens.
+  \item[Committee from the local view (\lean{gap\_local\_committee}).] In the paper,
+    each node computes the committee from the reveals it received in time. An observer
+    that missed two reveals computes a disjoint committee, and the two committees
+    accept different blocks. The committee must be fixed by already finalized data, for
+    example commitments recorded in an earlier block.
+  \item[One vote per epoch, no locking (\lean{gap\_revote}).] If a block is ignored, its
+    transactions go to the next epoch. An observer that received all votes in time
+    accepts block~$0$. One that received a single vote treats the block as ignored, and
+    the next epoch, at the same height, accepts block~$1$. Every node voted once per
+    epoch. Safety needs one vote per \emph{height}. Liveness then needs a lock/unlock
+    rule, as in Tendermint or HotStuff, which we do not model.
+  \item[Top-$N$ committee (\lean{gap\_capture}).] Nine honest nodes commit one token each.
+    The adversary splits four tokens into two identities. It holds $4/13<1/3$ of the
+    committed tokens, yet the committee of the two largest commitments is entirely its
+    own. So the assumption ``less than $1/3$ per committee'' does not follow from a
+    global one. Weighted sortition (as in Algorand) with concentration bounds would
+    give it with high probability.
+  \item[Fork choice (\lean{gap\_fork\_choice}).] The heaviest chain by summed voter tokens
+    can exclude an accepted block, so acceptance is not finality. The fork choice must
+    only consider chains that extend every finalized block.
+\end{description}
+The paper also punishes only non-revealing and non-proposing nodes. The accountable
+safety theorem produces evidence against equivocators, which should be slashed.
+
+\paragraph{What is not modelled.} Liveness, the random beacon and the forger lottery,
+rewards, and the realization of the ledger of Section~\ref{sec:ledger} by PoDlE.
+
+%======================================================================
 \section{A post-quantum variant}\label{sec:pq}
 %======================================================================
 
@@ -942,6 +1020,7 @@ Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_c
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
 Ledger context & \lean{LCmd}, \lean{ledgerCtx}, \lean{Machine.ledger}, \lean{emulates\_ledger}, \lean{ledger\_entries}, \lean{ledger\_safe}, \lean{delivered}, \lean{Synced} (\lean{UC/Ledger})\\
+PoDlE voting & \lean{Committee}, \lean{Vote}, \lean{Decides}, \lean{equivocators}, \lean{accountable}, \lean{safe}, \lean{Final}, \lean{consistent}, \lean{accountable\_chain}, \lean{gap\_received\_quorum}, \lean{gap\_local\_committee}, \lean{gap\_revote}, \lean{gap\_capture}, \lean{gap\_fork\_choice} (\lean{Consensus/PoDlE})\\
 $\pihh$ over the ledger & \lean{real\_ledger\_emulates}, \lean{real\_ledger\_correct}, \lean{real\_ledger\_blame\_sound}, \lean{real\_step\_atomic}, \lean{ledger\_atomic}, \lean{ledger\_fair\_prefix}, \lean{ledger\_fair\_after\_sync} (\lean{UC/PDPrHHLedger})\\
 Statistical distance, approximate emulation, identical until bad & \lean{dist₁}, \lean{AEmulates}, \lean{ApproxStateMap}, \lean{aemulates\_of\_approxStateMap}, \lean{until\_bad} (\lean{UC/Distance})\\
 Lattice hash, SIS, flooding & \lean{H}, \lean{SISsol}, \lean{binding\_to\_SIS}, \lean{no\_norm\_check\_attack}, \lean{flood\_bound} (\lean{PQ/Lattice})\\

@@ -120,6 +120,35 @@ Num estado alcançável, e com catálogo gerado honestamente, `Bad` dá um vetor
 núcleo de `A`: `k − k'` ou `(c − k) − m` com `m` curto. Isso é uma solução SIS de norma
 `2M + 2B` (`bad_kernel`, `lattice_bad_SIS`).
 
+## Consenso: votação do PoDlE (`Consensus/PoDlE.lean`)
+
+Etapa de proposta e votação: comitê com tokens comprometidos, bloco aceito com 2/3 dos
+votos ponderados por tokens.
+
+* **`accountable`**: dois resultados diferentes com 2/3 do **peso total do comitê** na
+  mesma altura implicam que ≥ 1/3 do peso assinou votos conflitantes (evidência
+  punível, como no Casper FFG). **`safe`**: com < 1/3 bizantino, isso não ocorre.
+* **`consistent`** / **`accountable_chain`**: se o comitê de cada altura é determinado
+  pela cadeia já finalizada, o nó honesto vota uma vez **por altura** e todo comitê tem
+  < 1/3 bizantino, as cadeias finalizadas de dois observadores são sempre comparáveis,
+  para qualquer atraso de rede.
+
+Contraexemplos verificados por `decide`, **sem nenhum nó bizantino**:
+
+| Teorema | Regra do artigo que falha |
+|---|---|
+| `gap_received_quorum` | 2/3 contado sobre os votos recebidos: uma partição aceita dois blocos |
+| `gap_local_committee` | comitê calculado pelas revelações recebidas por cada nó: visões diferentes, comitês disjuntos, blocos diferentes |
+| `gap_revote` | um voto por época, sem travamento: bloco aceito por um observador e "ignorado" por outro é trocado na época seguinte |
+| `gap_capture` | `N` maiores compromissos: adversário com 4/13 dos tokens ocupa o comitê inteiro |
+| `gap_fork_choice` | fork pela soma de tokens dos votantes pode descartar um bloco aceito |
+
+Correções sugeridas: quórum sobre o peso do comitê; comitê fixado por dados já
+finalizados (compromissos publicados numa época anterior); um voto por altura, com
+travamento estilo Tendermint para a *liveness*; sorteio ponderado (estilo Algorand)
+em vez dos `N` maiores; punição de votos duplos; regra de fork que nunca descarta um
+bloco finalizado.
+
 ## Modelagem
 
 `HH(x) = g^x mod p` com `g` de ordem `q`. Como `x ↦ g^x` é um isomorfismo `ℤ/q ≅ ⟨g⟩`,
@@ -178,3 +207,5 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
 4. PQ: custo (tempo) da redução ao SIS, parâmetros concretos e implementação.
 5. Ledger: relógio e prazos (timeouts), descarte de transações, e a prova de que
    TPoW/PoDlE realizam o ledger (propriedades do *backbone*).
+6. PoDlE: *liveness* com travamento, sorteio ponderado e limites de concentração para
+   derivar "< 1/3 por comitê" de uma hipótese global.
