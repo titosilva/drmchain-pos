@@ -52,7 +52,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 4}
+\date{Version 5}
 
 \emergencystretch=3em
 \begin{document}
@@ -109,9 +109,10 @@ argument it can check rather than trust, we:
   \item prove that the client-side key check is necessary (Section~\ref{sec:negative});
   \item derive real-world guarantees and completeness (Section~\ref{sec:consequences});
   \item give a post-quantum variant with a lattice hash, and prove approximate
-        emulation for the honest-provider patterns, with error
+        emulation, with error
         $2\Pr[\mathrm{Bad}]+n\delta$, where $\delta$ comes from noise flooding and
-        $\mathrm{Bad}$ yields a SIS solution (Section~\ref{sec:pq}).
+        $\mathrm{Bad}$ yields a SIS solution, for every corruption pattern
+        (Section~\ref{sec:pq}).
 \end{enumerate}
 Everything is mechanised: \lean{lake build} checks every proof, and
 \lean{\#print axioms} shows that every main theorem depends only on
@@ -694,14 +695,26 @@ an abstract scheme: a homomorphism $H$, a key distribution~$\kappa$, and predica
 $\mathit{okM},\mathit{okK},\mathit{okC}$. The scheme is \emph{good with error $\delta$}
 (\lean{Scheme.Good}) if keys drawn from $\kappa$ pass $\mathit{okK}$, short content
 plus a short key passes $\mathit{okC}$, and $\mathrm{d}_1(m+\kappa,\kappa)\le\delta$
-for every short~$m$. The proof uses a hybrid $\pi'_{\mathrm{L}}$ in which the honest
-client accepts from a corrupt mediator only the true key. The event
-$\mathrm{Bad}$ is that a corrupt mediator, with honest $P$ and $C$, releases some
-$k'\ne k$ that passes the checks.
+for every short~$m$. The proof uses a hybrid $\pi'_{\mathrm{L}}$ that differs from
+$\pi_{\mathrm{L}}$ in two places, where it does what the ideal world does.
+\begin{itemize}
+  \item With an honest provider, the honest client accepts from a corrupt mediator only
+    the true key.
+  \item With a corrupt provider and an honest client, a settlement or key release whose
+    content $c-k$ is not short fails and blames the provider. A second delivery hands
+    over the content already delivered.
+\end{itemize}
+The event $\mathrm{Bad}$ is the union of the cases where the two differ:
+\begin{itemize}
+  \item a corrupt mediator, with honest $P$ and $C$, releases some $k'\ne k$ that passes
+    the checks;
+  \item with corrupt $P$ and honest $C$, an accepted settlement or key gives content $c-k$
+    that is not short, or that differs from content already delivered (\lean{pcBad}).
+\end{itemize}
 
 \begin{theorem}[\lean{real\_close\_ideal}]\label{thm:pq}
-Let the scheme be good with error $\delta$, and let the provider be honest, with any
-corruption of $C$ and $M$. For every environment $\Env$ and horizon $n$,
+Let the scheme be good with error $\delta$. For every static corruption pattern, every
+environment $\Env$ and every horizon $n$,
 \[
   \mathrm{d}_1\bigl(\mathrm{out}_{\pi_{\mathrm{L}}}(\Env,n),\,
                     \mathrm{out}_{\Ideal}(\Env,n)\bigr)
@@ -715,28 +728,31 @@ it costs $\delta$ (\lean{bind\_shift\_approx}). The hybrid differs from $\pi_{\m
 only on $\mathrm{Bad}$ (\lean{step\_eq\_of\_not\_bad}).
 
 \begin{theorem}[\lean{bad\_kernel}, \lean{lattice\_bad\_SIS}]
-In every state satisfying the invariant, $\mathrm{Bad}$ yields $k\ne k'$, both accepted
-by $\mathit{okK}$, with $H(k-k')=0$. In the lattice instance, $k-k'$ is a SIS solution
-of norm $2B$ for~$A$.
+Assume that the catalog is generated honestly, that is, every $\HH_a$ has a short
+preimage $m_a$. Then in every state satisfying the invariant, $\mathrm{Bad}$ yields a
+nonzero $v$ with $H(v)=0$. Either $v=k-k'$ for two accepted keys, or $v=(c-k)-m$ for an
+accepted ciphertext $c$, an accepted key $k$ and a short $m$ (either $m_a$, or the content
+already delivered). In the lattice instance, $v$ is a SIS solution of norm $2M+2B$
+for~$A$.
 \end{theorem}
 
 \begin{corollary}[\lean{lattice\_good}, \lean{lattice\_close\_ideal}]
 For $H(x)=Ax\bmod q$, $\kappa$ uniform on $[-B,B]^L$ and content of norm at most $M$,
-Theorem~\ref{thm:pq} holds with $\delta=LM\cdot 2/(2B+1)$. Taking $B\ge LM\,2^{\lambda}$
+Theorem~\ref{thm:pq} holds, for every corruption pattern, with $\delta=LM\cdot 2/(2B+1)$. Taking $B\ge LM\,2^{\lambda}$
 gives $\delta\le 2^{1-\lambda}$ per step. The term $\Pr[\mathrm{Bad}]$ is bounded by
 the advantage of an adversary that runs the execution and outputs $k-k'$. We do not
 formalize the cost of running $\Env$ itself, which is the usual step of turning a
 reduction into a running-time statement.
 \end{corollary}
 
-\paragraph{Scope.} The theorem covers the four patterns with an honest provider (none,
-$C$, $M$, $C{+}M$). These are the patterns where confidentiality (flooding) and the
-mediator's binding (SIS) matter. With a corrupt provider, the exact argument of
-$\pihh$ used $\HH(m)=\HH_a\Rightarrow m=m_a$. Over a lattice, a provider can deliver a
-long preimage $m'\ne m_a$ of $\HH_a$. The client's norm check on $c$ bounds $m'$ only
-up to $M+2B$, so a second bad event is needed: an accepted content other than $m_a$
-with the same hash, which is again a SIS solution. Formalizing it follows the same
-identical-until-bad pattern and is left as future work.
+\paragraph{Why the corrupt provider needs a second bad event.} In $\pihh$, the exact
+argument used $\HH(m)=\HH_a\Rightarrow m=m_a$. Over a lattice, a provider can deliver a
+long preimage of $\HH_a$. The client's norm checks bound $c-k$ only by $M+2B$, so the
+ideal functionality, which accepts only short content, would reject it while the real
+client outputs it. Subtracting the honest preimage $m_a$ from such a $c-k$ gives a SIS
+solution. The same holds if a second accepted key gives content other than the one
+already delivered. The ghost variable $m$ of the real state records the delivered
+content when the provider is corrupt; it is not observable.
 
 %======================================================================
 \section{Gaps found in the original protocol and implementation}\label{sec:gaps}
@@ -785,8 +801,9 @@ implementation.
   \item[Discrete logarithm.] Since $\HH_a$ is public, the confidentiality we prove is
     relative to $\HH_a$ and information-theoretic. Hardness of discrete logarithms
     matters only for the dictionary discussion (gap~5).
-  \item[Post-quantum.] Theorem~\ref{thm:pq} is statistical relative to a bad event, and
-    covers only honest-provider patterns (Section~\ref{sec:pq}). The bound on
+  \item[Post-quantum.] Theorem~\ref{thm:pq} is statistical relative to a bad event
+    (Section~\ref{sec:pq}). The SIS bound for the corrupt-provider part of the bad event
+    assumes an honestly generated catalog. The bound on
     $\Pr[\mathrm{Bad}]$ by SIS is a structural reduction (extraction of the solution from
     the state); running time is not formalized.
   \item[Static corruption.] Adaptive corruption is not modelled.
@@ -830,8 +847,8 @@ Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{r
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
 Statistical distance, approximate emulation, identical until bad & \lean{dist₁}, \lean{AEmulates}, \lean{ApproxStateMap}, \lean{aemulates\_of\_approxStateMap}, \lean{until\_bad} (\lean{UC/Distance})\\
 Lattice hash, SIS, flooding & \lean{H}, \lean{SISsol}, \lean{binding\_to\_SIS}, \lean{no\_norm\_check\_attack}, \lean{flood\_bound} (\lean{PQ/Lattice})\\
-PQ protocol, simulator, bad event & \lean{rstep}, \lean{real}, \lean{hyb}, \lean{Bad}, \lean{ideal} (\lean{PQ/PDPrL})\\
-PQ proof (Thm.~\ref{thm:pq}) & \lean{Scheme.Good}, \lean{Inv}, \lean{comm\_adv}, \lean{comm\_party}, \lean{pres}, \lean{real\_close\_ideal}, \lean{bad\_kernel} (\lean{PQ/PDPrL\{Map,CommAdv,CommParty,Pres,Proof\}})\\
+PQ protocol, simulator, bad event & \lean{rstep}, \lean{settle}, \lean{real}, \lean{hyb}, \lean{pcBad}, \lean{Bad}, \lean{ideal} (\lean{PQ/PDPrL})\\
+PQ proof (Thm.~\ref{thm:pq}) & \lean{Scheme.Good}, \lean{Inv}, \lean{comm\_adv}, \lean{comm\_party}, \lean{pres}, \lean{real\_close\_ideal}, \lean{bad\_kernel}, \lean{pc\_kernel} (\lean{PQ/PDPrL\{Map,CommAdv,CommParty,Pres,Proof\}})\\
 Lattice instance & \lean{latticeScheme}, \lean{lattice\_good}, \lean{lattice\_bad\_SIS}, \lean{lattice\_close\_ideal} (\lean{PQ/PDPrLLattice})\\
 \bottomrule
 \end{longtable}

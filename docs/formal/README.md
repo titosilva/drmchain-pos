@@ -91,19 +91,22 @@ Duas mudanças são necessárias:
 |---|---|
 | `UC/Distance` | distância ℓ₁ (`dist₁ = 2·TV`), emulação aproximada, mapa de estados aproximado (erro `n·δ`), *identical-until-bad* |
 | `PQ/Lattice` | `H_A`, SIS, `binding_to_SIS`, `no_norm_check_attack`, `flood_bound` |
-| `PQ/PDPrL` | protocolo π_L sobre um esquema abstrato, híbrido, evento ruim, simulador |
+| `PQ/PDPrL` | protocolo π_L sobre um esquema abstrato, híbrido, evento ruim (`Bad`, `pcBad`), simulador |
 | `PQ/PDPrL{Map,CommAdv,CommParty,Pres}` | mapa de estados, comutação (exata, exceto a provisão a cliente corrompido: `δ`) e preservação |
 | `PQ/PDPrLProof` | `real_close_ideal`, `bad_kernel` |
 | `PQ/PDPrLLattice` | instância: `lattice_good` (`δ = L·M·2/(2B+1)`), `lattice_bad_SIS`, `lattice_close_ideal` |
 
-**Teorema** (`real_close_ideal`): com provedor honesto e qualquer corrupção de `C` e `M`,
-para todo ambiente `Z` e horizonte `n`,
-`dist₁(real, ideal) ≤ 2·Pr[Bad] + n·δ`. `Bad` é o mediador corrompido liberar uma chave
-`k' ≠ k` que passa nas checagens. Num estado alcançável, isso dá `k − k'` curto, não nulo e no
-núcleo de `A`, ou seja, uma solução SIS (`lattice_bad_SIS`).
+**Teorema** (`real_close_ideal`): para **todo** padrão de corrupção estática, todo ambiente
+`Z` e todo horizonte `n`, `dist₁(real, ideal) ≤ 2·Pr[Bad] + n·δ`. `Bad` tem duas partes:
 
-Fica como próximo passo: os padrões com provedor corrompido. Eles precisam de um segundo
-evento ruim, conteúdo `m' ≠ m_a` aceito com o mesmo hash, que também é SIS.
+* com provedor honesto, o mediador corrompido libera uma chave `k' ≠ k` que passa nas
+  checagens;
+* com provedor corrompido e cliente honesto (`pcBad`), o conteúdo `c − k` que o cliente
+  aceitaria não é curto, ou difere do conteúdo já entregue.
+
+Num estado alcançável, e com catálogo gerado honestamente, `Bad` dá um vetor não nulo no
+núcleo de `A`: `k − k'` ou `(c − k) − m` com `m` curto. Isso é uma solução SIS de norma
+`2M + 2B` (`bad_kernel`, `lattice_bad_SIS`).
 
 ## Modelagem
 
@@ -160,4 +163,4 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
    instanciar canal, assinaturas e ledger com primitivas reais.
 2. Corrupção adaptativa.
 3. Ligar o modelo simbólico de `Protocol.lean` à implementação em Go.
-4. PQ: padrões com provedor corrompido (segundo evento ruim) e custo da redução ao SIS.
+4. PQ: custo (tempo) da redução ao SIS, parâmetros concretos e implementação.
