@@ -46,6 +46,16 @@ Resultados principais (todos sem `sorry`; `#print axioms` mostra só `propext`,
   mediador honesto, prova de entrega ⇔ conteúdo entregue).
 * **`real_complete`**: com todos honestos, a execução honesta entrega `m` ao cliente e a
   prova ao provedor com probabilidade 1.
+* **Ledger imperfeito** (`UC/Ledger`, `UC/PDPrHHLedger`), no espírito do `G_ledger` de
+  Badertscher–Maurer–Tschudi–Zikas: o adversário escolhe quando e em que ordem as
+  entradas entram na cadeia e quando cada leitor as lê, e `sync` modela a *liveness*.
+  `real_ledger_emulates` (emulação sobre o ledger, por composição),
+  `real_ledger_correct` e `real_ledger_blame_sound` (valem para qualquer atraso, ordem e
+  defasagem), `ledger_atomic` (com partes honestas, prova e conteúdo estão na mesma
+  entrada), `ledger_fair_prefix` (antes da sincronização, quem leu a sua parte sabe que a
+  do outro já está na cadeia) e `ledger_fair_after_sync` (depois de `sync`, prova lida ⇔
+  conteúdo lido). Ou seja, a justiça vira **justiça a prazo** e depende de a liquidação
+  ser **uma única transação**.
 
 O simulador é restrito por tipos: não vê o estado de `F`, não produz saídas de partes
 honestas e só envia entradas a `F` em nome de partes corrompidas.
@@ -69,6 +79,8 @@ honestas e só envia entradas a `F` em nome de partes corrompidas.
 | `UC/PDPrHHConsequences` | garantias no protocolo real |
 | `UC/PDPrHHComplete` | completude da execução honesta |
 | `UC/PDPrHHCompose` | π_HH dentro de um protocolo maior |
+| `UC/Ledger` | ledger com ordem adversarial, leitores defasados e `sync`; emulação, invariante das entradas, transferência de segurança |
+| `UC/PDPrHHLedger` | π_HH sobre o ledger: correção, culpa, atomicidade, justiça a prazo |
 
 Mudanças no protocolo exigidas pela prova (sem alterar a interação dos usuários):
 aritmética em `ℤ_q` com `k` uniforme; assinatura do provedor `σ_P = Sign_P(HH(c))`; o
@@ -164,3 +176,5 @@ Veja `docs/analise-jbcs-2025.md` para a análise completa.
 2. Corrupção adaptativa.
 3. Ligar o modelo simbólico de `Protocol.lean` à implementação em Go.
 4. PQ: custo (tempo) da redução ao SIS, parâmetros concretos e implementação.
+5. Ledger: relógio e prazos (timeouts), descarte de transações, e a prova de que
+   TPoW/PoDlE realizam o ledger (propriedades do *backbone*).

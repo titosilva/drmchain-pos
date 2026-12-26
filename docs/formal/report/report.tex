@@ -52,7 +52,7 @@
 \title{A Machine-Checked Simulation-Based Security Proof\\
 for Provable Delivery with Homomorphic Hiding (PDPr-HH)}
 \author{Companion report to the Lean~4 formalization in \texttt{docs/formal}}
-\date{Version 5}
+\date{Version 6}
 
 \emergencystretch=3em
 \begin{document}
@@ -108,6 +108,11 @@ argument it can check rather than trust, we:
         (Sections~\ref{sec:sim}--\ref{sec:multi});
   \item prove that the client-side key check is necessary (Section~\ref{sec:negative});
   \item derive real-world guarantees and completeness (Section~\ref{sec:consequences});
+  \item replace the perfect ledger by one in which the adversary delays, reorders and
+        lags entries, in the spirit of $\mathcal{G}_{\mathrm{ledger}}$~\cite{gledger}.
+        Correctness and blame soundness survive unchanged; fairness becomes eventual,
+        and rests on the settlement being a single ledger entry
+        (Section~\ref{sec:ledger});
   \item give a post-quantum variant with a lattice hash, and prove approximate
         emulation, with error
         $2\Pr[\mathrm{Bad}]+n\delta$, where $\delta$ comes from noise flooding and
@@ -121,7 +126,7 @@ Everything is mechanised: \lean{lake build} checks every proof, and
 
 \paragraph{What is \emph{not} claimed.} The result is perfect (information-theoretic)
 security \emph{in a hybrid model}. The secure channel, the signatures and the ledger are
-ideal objects. We prove a composition theorem for perfect emulation
+ideal objects (Section~\ref{sec:ledger} weakens the ledger). We prove a composition theorem for perfect emulation
 (Section~\ref{sec:composition}). Replacing the ideal objects by real primitives would
 need computational reductions and a computational version of that theorem, which we do
 not mechanise. Corruption is static.
@@ -641,6 +646,94 @@ Confidentiality is the emulation statement itself: the adversary's entire view i
 produced by a simulator that never sees $m$, unless $\F$ hands $m$ to a corrupt client.
 
 %======================================================================
+\section{An imperfect ledger}\label{sec:ledger}
+%======================================================================
+
+So far the ledger of the hybrid model is perfect: a settlement reaches every party in
+the activation that publishes it. Consensus protocols do not give this. In the ledger
+functionality $\mathcal{G}_{\mathrm{ledger}}$ of Badertscher, Maurer, Tschudi and
+Zikas~\cite{gledger}, the adversary delays a transaction for a bounded time, chooses the
+order of inclusion, and lets different parties see different prefixes of the chain, up
+to a bounded lag. We model this without a clock (file \lean{UC/Ledger.lean}).
+
+\paragraph{The ledger context.} The outputs of one protocol activation that are meant
+for the ledger (party outputs and public outputs) form one \emph{entry}, which becomes
+pending. Network leakage bypasses the ledger. Three commands, all issued by the
+environment (hence by the adversary), act on the ledger state:
+\begin{itemize}
+  \item \lean{include n} moves the $n$-th pending entry to the end of the chain, so any
+    inclusion order is possible;
+  \item \lean{read r} advances reader $r$'s pointer by one entry and delivers $r$'s part
+    of it. Each party, and the public, is a reader with its own pointer;
+  \item \lean{sync} includes all pending entries and brings every reader to the end of
+    the chain. This is the liveness guarantee of
+    $\mathcal{G}_{\mathrm{ledger}}$: once the delay bound has passed, every transaction is
+    included and every honest party sees it.
+\end{itemize}
+The ledger is a context in the sense of Section~\ref{sec:composition}, so
+$\pi^{\mathcal{L}}$ (protocol $\pi$ publishing through the ledger) is
+\lean{compose ledgerCtx}~$\pi$.
+
+\begin{theorem}[\lean{emulates\_ledger}, \lean{real\_ledger\_emulates}]
+If $\pi$ emulates $\varphi$, then $\pi^{\mathcal{L}}$ emulates $\varphi^{\mathcal{L}}$.
+In particular $\pihh^{\mathcal{L}}$ emulates $\Ideal^{\mathcal{L}}$ for every corruption
+pattern.
+\end{theorem}
+
+\begin{lemma}[\lean{ledger\_entries}, \lean{ledger\_safe}]
+In every reachable state of $\pi^{\mathcal{L}}$, the protocol state is reachable in $\pi$
+and every pending or included entry is the ledger part of the output of one activation
+of $\pi$ from a reachable state. Hence, if no activation of $\pi$ outputs an element with
+a property \emph{bad}, neither does any activation of $\pi^{\mathcal{L}}$.
+\end{lemma}
+
+\begin{corollary}[\lean{real\_ledger\_correct}, \lean{real\_ledger\_blame\_sound}]
+For every corruption pattern and every behaviour of the ledger (delays, inclusion order,
+read lag), an honest client never reads content outside the catalog, and no honest party
+reads a failure that blames an honest party.
+\end{corollary}
+
+\paragraph{Fairness becomes eventual.} \lean{real\_fair} is a statement about the
+protocol state. With a ledger, what matters is what each party has \emph{read}, and here
+the adversary has real power: it can let the provider read the settlement while the
+client has not yet read it. What survives is atomicity.
+
+\begin{theorem}[Atomic settlement, \lean{real\_step\_atomic}, \lean{ledger\_atomic}]
+If the client is honest, every activation of $\pihh$ that gives the provider the proof
+of delivery also gives the client the content. If the provider and the mediator are
+honest, the converse holds too. Hence, with all three honest, every pending or included
+ledger entry contains the proof if and only if it contains the content.
+\end{theorem}
+The first part uses the invariant: with an honest client,
+$\sigma_C=\HH(c)$ after the receipt, so the mediator's checks
+$\sigma_C=\sigma_P=\HH_a\cdot\HH(k)$ imply the client's own key check. The converse
+fails with a corrupt mediator, which can release the key (\lean{mKey}) without settling.
+That is the case the ideal functionality also leaves open.
+
+\begin{corollary}[Eventual fairness, \lean{ledger\_fair\_prefix}, \lean{ledger\_fair\_after\_sync}]
+With all three parties honest, in every reachable state of $\pihh^{\mathcal{L}}$:
+\begin{enumerate}
+  \item if the provider has read the proof of delivery, an entry containing the client's
+    content is already in the chain, and vice versa;
+  \item in a synchronized state, and in particular right after \lean{sync}, the provider
+    has read the proof if and only if the client has read the content.
+\end{enumerate}
+\end{corollary}
+
+\paragraph{Design consequence.} Atomicity depends on the settlement being \emph{one}
+ledger transaction that carries both the key $k$ and the provider's proof. An
+implementation that publishes the key and the proof as two transactions gives the ledger
+adversary an ordering window, and with timeouts, in which one transaction expires, it
+breaks fairness. The protocol description should therefore require a single settlement
+transaction.
+
+\paragraph{What is not modelled.} The ledger has no clock, so the delay bound is
+abstracted by \lean{sync}. Transactions are never dropped. The model also does not show
+that the consensus layer (TPoW or PoDlE) realizes the ledger: that is a separate
+proof, along the lines of the Bitcoin backbone analysis~\cite{backbone} and of Ouroboros
+Genesis~\cite{genesis}.
+
+%======================================================================
 \section{A post-quantum variant}\label{sec:pq}
 %======================================================================
 
@@ -809,6 +902,9 @@ implementation.
   \item[Static corruption.] Adaptive corruption is not modelled.
   \item[Sequential network.] At most one message is in transit, and reordering is not
     modelled. This matches the protocol's sequential structure.
+  \item[Ledger.] Section~\ref{sec:ledger} lets the adversary delay, reorder and lag the
+    ledger, but has no clock or timeouts, never drops transactions, and does not prove
+    that the consensus layer realizes the ledger.
   \item[Ghost variables.] The flags $\mathit{pHasProof}$ and $\mathit{cHasContent}$ of the
     real state, used in \lean{real\_fair}, are bookkeeping that we chose. The
     observable corollaries (\lean{real\_correct}, \lean{real\_blame\_sound}) do not
@@ -845,6 +941,8 @@ $\pihh$ in a larger protocol & \lean{emulates\_in\_context} (\lean{UC/PDPrHHComp
 Negative result (Thm.~\ref{thm:negative}) & \lean{no\_simulator\_without\_key\_check} (\lean{UC/PDPrHHNegative})\\
 Real-world guarantees & \lean{real\_correct}, \lean{real\_blame\_sound}, \lean{real\_fair} (\lean{UC/PDPrHHConsequences})\\
 Completeness & \lean{real\_complete} (\lean{UC/PDPrHHComplete})\\
+Ledger context & \lean{LCmd}, \lean{ledgerCtx}, \lean{Machine.ledger}, \lean{emulates\_ledger}, \lean{ledger\_entries}, \lean{ledger\_safe}, \lean{delivered}, \lean{Synced} (\lean{UC/Ledger})\\
+$\pihh$ over the ledger & \lean{real\_ledger\_emulates}, \lean{real\_ledger\_correct}, \lean{real\_ledger\_blame\_sound}, \lean{real\_step\_atomic}, \lean{ledger\_atomic}, \lean{ledger\_fair\_prefix}, \lean{ledger\_fair\_after\_sync} (\lean{UC/PDPrHHLedger})\\
 Statistical distance, approximate emulation, identical until bad & \lean{dist₁}, \lean{AEmulates}, \lean{ApproxStateMap}, \lean{aemulates\_of\_approxStateMap}, \lean{until\_bad} (\lean{UC/Distance})\\
 Lattice hash, SIS, flooding & \lean{H}, \lean{SISsol}, \lean{binding\_to\_SIS}, \lean{no\_norm\_check\_attack}, \lean{flood\_bound} (\lean{PQ/Lattice})\\
 PQ protocol, simulator, bad event & \lean{rstep}, \lean{settle}, \lean{real}, \lean{hyb}, \lean{pcBad}, \lean{Bad}, \lean{ideal} (\lean{PQ/PDPrL})\\
@@ -915,6 +1013,13 @@ Here \lean{ideal g catalog corr} is \lean{idealWorld (Fpdpr g catalog corr)
 quantified over in \lean{no\_simulator\_without\_key\_check}.
 
 \begin{thebibliography}{9}
+\bibitem{gledger} C.~Badertscher, U.~Maurer, D.~Tschudi, V.~Zikas. \emph{Bitcoin as a
+  Transaction Ledger: A Composable Treatment}. CRYPTO 2017.
+\bibitem{backbone} J.~Garay, A.~Kiayias, N.~Leonardos. \emph{The Bitcoin Backbone
+  Protocol: Analysis and Applications}. EUROCRYPT 2015.
+\bibitem{genesis} C.~Badertscher, P.~Gaži, A.~Kiayias, A.~Russell, V.~Zikas.
+  \emph{Ouroboros Genesis: Composable Proof-of-Stake Blockchains with Dynamic
+  Availability}. ACM CCS 2018.
 \bibitem{suc} R.~Canetti, A.~Cohen, Y.~Lindell. \emph{A Simpler Variant of Universally
   Composable Security for Standard Multiparty Computation}. CRYPTO 2015.
 \bibitem{uc} R.~Canetti. \emph{Universally Composable Security: A New Paradigm for
